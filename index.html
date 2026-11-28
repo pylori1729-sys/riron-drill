@@ -149,7 +149,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 details.settings { padding: 0; }
 details.settings summary { cursor: pointer; padding: 12px 16px; font-weight: 500; }
-.settings-body { padding: 4px 16px 16px; display: grid; gap: 14px; }
+.settings-body { padding: 16px; display: grid; gap: 14px; }
 .field { display: grid; gap: 6px; }
 .field label, .field .lbl { font-size: 13px; font-weight: 500; }
 .field-row { display: flex; gap: 12px; flex-wrap: wrap; }
@@ -825,7 +825,7 @@ function viewHome() {
     '<li>白紙・紙の点数で次の復習日が自動で決まります（1日→3日→7日→15日→1か月…）。</li></ol></div></div></details>';
 
   // settings
-  h += '<details class="card settings" id="settings"' + (S.openSettings ? ' open' : '') + '><summary>設定とバックアップ</summary><div class="settings-body">' +
+  h += '<details class="section fold" id="settings"' + (S.openSettings ? ' open' : '') + '><summary class="section-head"><h2>設定とバックアップ</h2></summary><div class="fold-body"><div class="card settings-body">' +
     '<div class="field-row"><div class="field"><label for="set-goal">1日の目標回数</label><input class="input" id="set-goal" type="number" min="1" max="50" value="' + esc(goal) + '"></div>' +
     '<div class="field"><label for="set-exam">本試験の日</label><input class="input" id="set-exam" type="date" value="' + esc(S.settings.exam) + '"></div></div>' +
     '<div class="field"><span class="lbl">配色</span><div class="skins">' + SKINS.map(k => '<button class="skin" type="button" data-act="skin" data-skin="' + k.k + '" aria-pressed="' + ((S.settings.skin || 'auto') === k.k) + '"><i style="background:' + k.sw + '"></i>' + k.t + '</button>').join('') + '</div></div>' +
@@ -835,7 +835,7 @@ function viewHome() {
       : 'このブラウザの中だけに保存しています。消えないよう、ときどきバックアップを書き出してください。') + '</span></div>' +
     '<div class="actions"><button class="btn small" type="button" data-act="export">バックアップを書き出す</button>' +
     '<label class="btn small" for="imp-file">バックアップを読み込む</label><input type="file" id="imp-file" accept="application/json,.json" hidden></div>' +
-    '<div id="io-area"></div></div></details>';
+    '<div id="io-area"></div></div></div></details>';
   return h;
 }
 
