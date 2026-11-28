@@ -278,6 +278,14 @@ body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .table-scroll { overflow-x: auto; }
 .addtime { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; }
 .addtime .input { width: 90px; }
+.daytable .rowbtns { display: inline-flex; gap: 14px; }
+html, body { overflow-x: hidden; }
+@media (max-width: 600px) {
+  .daytable .wide { display: none; }
+  .daytable th, .daytable td { padding: 8px 6px; font-size: 13.5px; }
+  .daytable .rowbtns { flex-direction: column; gap: 4px; align-items: flex-end; }
+  .addtime .input { width: 76px; }
+}
 @media (max-width: 720px) {
   .dock-stat b { font-size: 17px; }
   .dock-btns { margin-left: 0; width: 100%; }
@@ -791,8 +799,8 @@ function viewHome() {
 
   // daily record
   h += '<section class="section"><div class="section-head"><h2>日別の記録</h2><button class="btn small" type="button" data-act="copy-days">14日分をコピー</button></div><div class="card">' +
-    '<div class="table-scroll"><table class="daytable"><thead><tr><th>日付</th><th>文字数</th><th>うち手書き</th><th>学習時間</th><th>練習</th><th>タイマー等</th><th>回数</th><th></th></tr></thead><tbody>' +
-    lastDays(14).map(d => { const x = dayGet(d); return '<tr' + (d === today ? ' class="today"' : '') + '><td>' + jpDate(d) + (d === today ? '（今日）' : '') + '</td><td>' + (x.c + x.w).toLocaleString() + '字</td><td>' + (x.w ? x.w.toLocaleString() + '字' : '－') + '</td><td>' + fmtHM(x.s + x.m) + '</td><td>' + fmtHM(x.s) + '</td><td>' + fmtHM(x.m) + '</td><td>' + x.n + '</td><td><button class="linkbtn" type="button" data-act="copy-day" data-d="' + d + '">コピー</button>　<button class="linkbtn" type="button" data-act="edit-day" data-d="' + d + '">直す</button></td></tr>'; }).join('') +
+    '<div class="table-scroll"><table class="daytable"><thead><tr><th>日付</th><th>文字数</th><th class="wide">うち手書き</th><th>学習時間</th><th class="wide">練習</th><th class="wide">タイマー等</th><th class="wide">回数</th><th></th></tr></thead><tbody>' +
+    lastDays(14).map(d => { const x = dayGet(d); return '<tr' + (d === today ? ' class="today"' : '') + '><td>' + jpDate(d) + (d === today ? '<span class="wide">（今日）</span>' : '') + '</td><td>' + (x.c + x.w).toLocaleString() + '字</td><td class="wide">' + (x.w ? x.w.toLocaleString() + '字' : '－') + '</td><td>' + fmtHM(x.s + x.m) + '</td><td class="wide">' + fmtHM(x.s) + '</td><td class="wide">' + fmtHM(x.m) + '</td><td class="wide">' + x.n + '</td><td><span class="rowbtns"><button class="linkbtn" type="button" data-act="copy-day" data-d="' + d + '">コピー</button><button class="linkbtn" type="button" data-act="edit-day" data-d="' + d + '">直す</button></span></td></tr>'; }).join('') +
     '</tbody></table></div>' + dayEditHtml() +
     '<div class="addtime"><span>計算問題など、このツール以外の勉強時間を追加：</span><input class="input" id="add-min" type="number" min="1" max="1440" placeholder="分" inputmode="numeric"><button class="btn small" type="button" data-act="add-min">今日に追加</button>' +
     '<span class="note">練習中の時間は自動で記録されます。下のバーの学習タイマーも使えます。</span></div></div></section>';
