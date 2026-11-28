@@ -259,6 +259,15 @@ textarea.src { min-height: 300px; font-family: var(--font-text); font-size: 16px
 .tc-text { font-family: var(--font-text); font-size: 15.5px; line-height: 1.95; padding: 12px 14px; background: var(--paper); border-radius: 8px; word-break: break-all; }
 .listbar { display: grid; gap: 10px; }
 .listbar select.input { width: auto; }
+/* collapsible home sections */
+details.fold { display: block; }
+details.fold > summary { cursor: pointer; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { display: flex; align-items: baseline; gap: 8px; }
+details.fold > summary h2::before { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-3px) rotate(45deg); transition: transform .15s; flex: none; }
+details.fold:not([open]) > summary h2::before { transform: translateY(-1px) rotate(-45deg); }
+details.fold:not([open]) { margin-bottom: 14px; }
+.fold-body { display: grid; gap: 12px; margin-top: 12px; }
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -730,6 +739,9 @@ function dayEditHtml() {
     '<button class="btn primary small" type="submit">保存</button><button class="btn ghost small" type="button" data-act="edit-day-cancel">やめる</button>' +
     '<span class="note">練習で自動記録された時間（' + fmtHM(x.s) + '）はそのまま残ります。</span></form>';
 }
+const FOLD_KEY = 'riron-drill-fold';
+let FOLD = {}; try { FOLD = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { FOLD = {}; }
+function foldAttr(k) { return FOLD[k] === false ? '' : ' open'; }
 function lastDays(n) { const t = dstr(); const out = []; for (let i = 0; i < n; i++) out.push(addDays(t, -i)); return out; }
 function heatHtml() {
   const today = dstr(); const td = parseD(today);
@@ -762,7 +774,7 @@ function viewHome() {
   let h = '';
   if (S.note) h += '<div class="banner" style="margin-bottom:16px">' + esc(S.note) + '</div>';
 
-  h += '<section class="section"><div class="card"><div class="band">' +
+  h += '<details class="section fold" data-fold="stats"' + foldAttr('stats') + '><summary class="section-head"><h2>学習の記録</h2></summary><div class="fold-body"><div class="card"><div class="band">' +
     '<div class="stat"><span class="eyebrow">連続学習</span><span class="big num">' + st.cur + '<small>日</small></span><span class="note">最長 ' + st.best + '日</span></div>' +
     '<div class="stat"><span class="eyebrow">今日の練習</span><span class="big num">' + td.n + '<small>/ ' + goal + ' 回</small></span>' +
       '<div class="bar' + (td.n >= goal ? ' done' : '') + '"><i style="width:' + pct + '%"></i></div>' +
@@ -773,10 +785,10 @@ function viewHome() {
       : '<span class="note">試験日を設定すると残り日数を表示します</span><button class="linkbtn" data-act="open-settings" type="button">試験日を設定</button>') + '</div>' +
     '</div><div class="heat-wrap"><div class="section-head"><span class="eyebrow">練習した日（直近18週）</span>' +
       '<span class="legend">少<i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i>多</span></div>' +
-      '<div class="heat-scroll"><div class="heat">' + heatHtml() + '</div></div></div></div></section>';
+      '<div class="heat-scroll"><div class="heat">' + heatHtml() + '</div></div></div></div></div></details>';
 
   // review
-  h += '<section class="section"><div class="section-head"><h2>今日の復習</h2><span class="note">白紙・紙の結果で次の復習日が決まります（90%以上で間隔が伸びる）</span></div><div class="card rows">';
+  h += '<details class="section fold" data-fold="review"' + foldAttr('review') + '><summary class="section-head"><h2>今日の復習' + (due.length ? ' <span class="chip due">' + due.length + '題</span>' : '') + '</h2></summary><div class="fold-body"><span class="note">白紙・紙の結果で次の復習日が決まります（90%以上で間隔が伸びる）</span><div class="card rows">';
   if (due.length) {
     due.forEach(t => {
       const r = recMode(t); const late = daysBetween(t.srs.due, today);
@@ -787,31 +799,30 @@ function viewHome() {
   } else {
     h += '<div class="empty">今日が期限の復習はありません。新しい理論を一つ進めるか、習熟度の低い理論を練習しましょう。</div>';
   }
-  h += '</div></section>';
+  h += '</div></div></details>';
 
   // library summary (the full list lives in the 理論一覧 tab)
-  h += '<section class="section"><div class="section-head"><h2>登録した理論 <span class="note num">' + realCount + '題</span></h2>' +
-    '<button class="btn small" type="button" data-act="list">理論一覧を開く</button></div>' +
+  h += '<details class="section fold" data-fold="library"' + foldAttr('library') + '><summary class="section-head"><h2>登録した理論 <span class="note num">' + realCount + '題</span></h2><button class="btn small" type="button" data-act="list">理論一覧を開く</button></summary><div class="fold-body">' +
     '<div class="card rows">' + (realCount
       ? '<div class="row"><div class="row-main"><div class="row-meta num">習熟度別：' + lvCount.map((c, i) => i + '段階 ' + c + '題').join('・') + '</div></div></div>'
       : '<div class="empty">まだ理論が登録されていません。サブノートの理論を一題ずつ登録しましょう。<button class="btn primary" data-act="new" type="button">＋ 理論を登録</button></div>') +
-    '</div></section>';
+    '</div></div></details>';
 
   // daily record
-  h += '<section class="section"><div class="section-head"><h2>日別の記録</h2><button class="btn small" type="button" data-act="copy-days">14日分をコピー</button></div><div class="card">' +
+  h += '<details class="section fold" data-fold="daily"' + foldAttr('daily') + '><summary class="section-head"><h2>日別の記録</h2><button class="btn small" type="button" data-act="copy-days">14日分をコピー</button></summary><div class="fold-body"><div class="card">' +
     '<div class="table-scroll"><table class="daytable"><thead><tr><th>日付</th><th>文字数</th><th class="wide">うち手書き</th><th>学習時間</th><th class="wide">練習</th><th class="wide">タイマー等</th><th class="wide">回数</th><th></th></tr></thead><tbody>' +
     lastDays(14).map(d => { const x = dayGet(d); return '<tr' + (d === today ? ' class="today"' : '') + '><td>' + jpDate(d) + (d === today ? '<span class="wide">（今日）</span>' : '') + '</td><td>' + (x.c + x.w).toLocaleString() + '字</td><td class="wide">' + (x.w ? x.w.toLocaleString() + '字' : '－') + '</td><td>' + fmtHM(x.s + x.m) + '</td><td class="wide">' + fmtHM(x.s) + '</td><td class="wide">' + fmtHM(x.m) + '</td><td class="wide">' + x.n + '</td><td><span class="rowbtns"><button class="linkbtn" type="button" data-act="copy-day" data-d="' + d + '">コピー</button><button class="linkbtn" type="button" data-act="edit-day" data-d="' + d + '">直す</button></span></td></tr>'; }).join('') +
     '</tbody></table></div>' + dayEditHtml() +
     '<div class="addtime"><span>計算問題など、このツール以外の勉強時間を追加：</span><input class="input" id="add-min" type="number" min="1" max="1440" placeholder="分" inputmode="numeric"><button class="btn small" type="button" data-act="add-min">今日に追加</button>' +
-    '<span class="note">練習中の時間は自動で記録されます。下のバーの学習タイマーも使えます。</span></div></div></section>';
+    '<span class="note">練習中の時間は自動で記録されます。下のバーの学習タイマーも使えます。</span></div></div></div></details>';
 
   // method
-  h += '<section class="section"><div class="card tips"><span class="eyebrow">進め方</span><ol>' +
+  h += '<details class="section fold" data-fold="method"' + foldAttr('method') + '><summary class="section-head"><h2>進め方</h2></summary><div class="fold-body"><div class="card tips"><ol>' +
     '<li><b>写経</b>：原文を見ながら一字一句入力。95%以上で次へ。慣れたら「原文を隠す」でチラ見しながら。</li>' +
     '<li><b>穴あき</b>：「ふつう」→「むずかしい」「文節ごと」と空欄を増やす。90%以上で次へ。</li>' +
     '<li><b>白紙</b>：タイトルだけで全文を入力。抜けた箇所が朱で出ます。</li>' +
     '<li><b>紙に書く</b>：本試験と同じく手で書き、一文ずつ ○△× で自己採点。</li>' +
-    '<li>白紙・紙の点数で次の復習日が自動で決まります（1日→3日→7日→15日→1か月…）。</li></ol></div></section>';
+    '<li>白紙・紙の点数で次の復習日が自動で決まります（1日→3日→7日→15日→1か月…）。</li></ol></div></div></details>';
 
   // settings
   h += '<details class="card settings" id="settings"' + (S.openSettings ? ' open' : '') + '><summary>設定とバックアップ</summary><div class="settings-body">' +
@@ -1212,6 +1223,7 @@ function doImport() {
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.tagName !== 'SUMMARY' && el.closest('summary')) e.preventDefault();
   const act = el.dataset.act;
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
@@ -1344,7 +1356,11 @@ document.addEventListener('change', e => {
   else if (t.id === 'set-space') { S.settings.ignoreSpace = t.checked; saveSettings(); }
   else if (t.id === 'imp-file' && t.files && t.files[0]) { onImportFile(t.files[0]); t.value = ''; }
 });
-document.addEventListener('toggle', e => { if (e.target.id === 'settings') S.openSettings = e.target.open; }, true);
+document.addEventListener('toggle', e => {
+  if (e.target.id === 'settings') S.openSettings = e.target.open;
+  const k = e.target.dataset && e.target.dataset.fold;
+  if (k) { FOLD[k] = e.target.open; try { localStorage.setItem(FOLD_KEY, JSON.stringify(FOLD)); } catch (x) {} }
+}, true);
 // peek through the veil
 document.addEventListener('pointerdown', e => {
   const o = e.target.closest && e.target.closest('#orig.veiled'); if (!o || !P) return;
