@@ -312,7 +312,7 @@ body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 </div>
 <div class="toast" id="toast" hidden></div>
 <div class="dock" id="dock"><div class="dock-in">
-  <div class="dock-stat"><span class="eyebrow">今日の文字数</span><b id="dk-chars">0</b><small>字</small><span class="dock-live" id="dk-live"></span></div>
+  <div class="dock-stat"><span class="eyebrow">今日の文字数</span><b id="dk-chars">0</b><small>字</small><span class="dock-live" id="dk-live"></span><button class="linkbtn" type="button" data-act="edit-today">直す</button></div>
   <div class="dock-stat"><span class="eyebrow">今日の学習時間</span><b id="dk-time">0:00:00</b></div>
   <div class="dock-btns"><button class="btn small" type="button" data-act="timer-toggle" id="dk-timer">学習タイマー開始</button><button class="btn small" type="button" data-act="copy-today">文字数をコピー</button></div>
 </div></div>
@@ -328,8 +328,12 @@ body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
   window.addEventListener('error', function (e) {
     show('読み込み中にエラーが起きました：' + (e && e.message ? e.message : '不明なエラー') + '（この文面をClaudeに送ってください）');
   });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    show('読み込み中にエラーが起きました（' + (window.__stage || '開始前') + '）：' + (r && r.message ? r.message : String(r)) + '（この文面をClaudeに送ってください）');
+  });
   setTimeout(function () {
-    show('30秒たっても読み込みが終わりません。ページを再読み込みしてください。直らないときは、使っているブラウザと端末（例：iPadのSafari）をClaudeに伝えてください。');
+    show('30秒たっても読み込みが終わりません（止まった段階：' + (window.__stage || 'プログラム開始前') + '）。この文面をClaudeに送ってください。');
   }, 30000);
 })();
 </script>
@@ -708,6 +712,16 @@ function render() {
 }
 
 /* ---------- home ---------- */
+function dayEditHtml() {
+  const d = S.editDay; if (!d) return '';
+  const x = dayGet(d);
+  return '<form class="addtime" id="day-form" data-d="' + d + '"><b>' + jpDate(d) + 'の記録を直す</b>' +
+    '<label class="check">タイピング <input class="input" id="de-c" type="number" min="0" max="999999" inputmode="numeric" value="' + x.c + '"> 字</label>' +
+    '<label class="check">手書き <input class="input" id="de-w" type="number" min="0" max="999999" inputmode="numeric" value="' + x.w + '"> 字</label>' +
+    '<label class="check">タイマー等 <input class="input" id="de-m" type="number" min="0" max="1440" inputmode="numeric" value="' + Math.round(x.m / 60) + '"> 分</label>' +
+    '<button class="btn primary small" type="submit">保存</button><button class="btn ghost small" type="button" data-act="edit-day-cancel">やめる</button>' +
+    '<span class="note">練習で自動記録された時間（' + fmtHM(x.s) + '）はそのまま残ります。</span></form>';
+}
 function lastDays(n) { const t = dstr(); const out = []; for (let i = 0; i < n; i++) out.push(addDays(t, -i)); return out; }
 function heatHtml() {
   const today = dstr(); const td = parseD(today);
@@ -778,8 +792,8 @@ function viewHome() {
   // daily record
   h += '<section class="section"><div class="section-head"><h2>日別の記録</h2><button class="btn small" type="button" data-act="copy-days">14日分をコピー</button></div><div class="card">' +
     '<div class="table-scroll"><table class="daytable"><thead><tr><th>日付</th><th>文字数</th><th>うち手書き</th><th>学習時間</th><th>練習</th><th>タイマー等</th><th>回数</th><th></th></tr></thead><tbody>' +
-    lastDays(14).map(d => { const x = dayGet(d); return '<tr' + (d === today ? ' class="today"' : '') + '><td>' + jpDate(d) + (d === today ? '（今日）' : '') + '</td><td>' + (x.c + x.w).toLocaleString() + '字</td><td>' + (x.w ? x.w.toLocaleString() + '字' : '－') + '</td><td>' + fmtHM(x.s + x.m) + '</td><td>' + fmtHM(x.s) + '</td><td>' + fmtHM(x.m) + '</td><td>' + x.n + '</td><td><button class="linkbtn" type="button" data-act="copy-day" data-d="' + d + '">コピー</button></td></tr>'; }).join('') +
-    '</tbody></table></div>' +
+    lastDays(14).map(d => { const x = dayGet(d); return '<tr' + (d === today ? ' class="today"' : '') + '><td>' + jpDate(d) + (d === today ? '（今日）' : '') + '</td><td>' + (x.c + x.w).toLocaleString() + '字</td><td>' + (x.w ? x.w.toLocaleString() + '字' : '－') + '</td><td>' + fmtHM(x.s + x.m) + '</td><td>' + fmtHM(x.s) + '</td><td>' + fmtHM(x.m) + '</td><td>' + x.n + '</td><td><button class="linkbtn" type="button" data-act="copy-day" data-d="' + d + '">コピー</button>　<button class="linkbtn" type="button" data-act="edit-day" data-d="' + d + '">直す</button></td></tr>'; }).join('') +
+    '</tbody></table></div>' + dayEditHtml() +
     '<div class="addtime"><span>計算問題など、このツール以外の勉強時間を追加：</span><input class="input" id="add-min" type="number" min="1" max="1440" placeholder="分" inputmode="numeric"><button class="btn small" type="button" data-act="add-min">今日に追加</button>' +
     '<span class="note">練習中の時間は自動で記録されます。下のバーの学習タイマーも使えます。</span></div></div></section>';
 
@@ -1200,6 +1214,9 @@ document.addEventListener('click', async e => {
   else if (act === 'practice') { go({ view: 'practice', id: el.dataset.id, mode: el.dataset.mode, lvl: Number(el.dataset.lvl) || 2 }); }
   else if (act === 'mode') { go({ view: 'practice', id: P.id, mode: el.dataset.mode, lvl: el.dataset.mode === 'ana' ? recMode(S.theories[P.id]).lvl || 2 : 2 }); }
   else if (act === 'timer-toggle') toggleTimer();
+  else if (act === 'edit-day') { S.editDay = el.dataset.d; render(); const f = $('#de-c'); if (f) { f.focus(); f.select(); } }
+  else if (act === 'edit-day-cancel') { S.editDay = null; render(); }
+  else if (act === 'edit-today') { go({ view: 'home' }); S.editDay = dstr(); render(); const f = $('#day-form'); if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#de-c').focus(); } }
   else if (act === 'skin') { S.settings.skin = el.dataset.skin; applySkin(); saveSettings(); S.openSettings = true; render(); }
   else if (act === 'open-skin') { if (S.route.view !== 'home') go({ view: 'home' }); S.openSettings = true; render(); const st = $('#settings'); if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (act === 'copy-today') { const d = dayGet(dstr()); copyText(String(d.c + d.w + liveChars()), '今日の文字数をコピーしました。'); }
@@ -1250,6 +1267,17 @@ document.addEventListener('click', async e => {
   else if (act === 'import-cancel') { pendingImport = null; $('#io-area').innerHTML = ''; }
 });
 
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'day-form') return;
+  e.preventDefault();
+  const d = e.target.dataset.d;
+  const num = (id, max) => { const v = Number($(id).value); return Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), max) : null; };
+  const c = num('#de-c', 999999), w = num('#de-w', 999999), m = num('#de-m', 1440);
+  if (c === null || w === null || m === null) { toast('0以上の数字を入れてください。'); return; }
+  const day = dayRec(d); day.c = c; day.w = w; day.m = m * 60;
+  Store.put('log', S.log); S.editDay = null;
+  toast(jpDate(d) + 'の記録を直しました。'); render(); updateDock();
+});
 document.addEventListener('submit', e => {
   if (e.target.id !== 'edit-form') return;
   e.preventDefault();
@@ -1322,8 +1350,19 @@ const SAMPLE = {
   text: '次に掲げる者は、相続又は遺贈により財産を取得した場合には、この法律により、相続税を納める義務がある。\n一　相続又は遺贈により財産を取得した個人で、当該財産を取得した時においてこの法律の施行地に住所を有するもの\n二　相続又は遺贈により財産を取得した個人で、当該財産を取得した時においてこの法律の施行地に住所を有しないもの\n三　相続又は遺贈によりこの法律の施行地にある財産を取得した個人で、当該財産を取得した時においてこの法律の施行地に住所を有しないもの'
 };
 async function boot() {
+  try { await bootInner(); }
+  catch (err) {
+    const v = $('#view');
+    v.innerHTML = '<div class="banner" style="margin-top:20px"></div>';
+    v.firstChild.textContent = '読み込みの途中（' + (window.__stage || '?') + '）でエラーが起きました：' + (err && err.message ? err.message : String(err)) + '（この文面をClaudeに送ってください）';
+  }
+}
+async function bootInner() {
+  window.__stage = '準備';
   await Store.init();
+  window.__stage = 'データの取得（保存先：' + Store.mode + '）';
   const { docs, note } = await Store.loadAll();
+  window.__stage = 'データの展開（' + Object.keys(docs).length + '件）';
   Object.entries(docs).forEach(([id, d]) => {
     if (!d || typeof d !== 'object') return;
     if (id === 'settings') Object.assign(S.settings, d);
@@ -1336,7 +1375,9 @@ async function boot() {
     if (!Object.keys(S.theories).length) { const id = 't_sample'; S.theories[id] = mkTheory(SAMPLE); saveTheory(id); }
     saveSettings();
   }
+  window.__stage = '画面の表示';
   applySkin(); render(); updateDock();
+  window.__stage = '完了';
 }
 function setupHtml(msg) {
   const c = apiCfg() || {};
@@ -1350,6 +1391,7 @@ function setupHtml(msg) {
     '<button class="btn ghost" type="button" data-act="local-only">同期せずこの端末だけで使う</button></div></form></div></section>';
 }
 function bootPages() {
+  window.__stage = '接続設定の確認';
   let localOnly = false; try { localOnly = localStorage.getItem(LOCAL_ONLY_KEY) === '1'; } catch (e) {}
   if (!apiCfg() && !localOnly) { $('#view').innerHTML = setupHtml(''); return; }
   boot();
