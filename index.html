@@ -114,11 +114,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 .heat-wrap { padding: 14px 18px 16px; display: grid; gap: 8px; border-top: 1px solid var(--line); }
 .heat-scroll { overflow-x: auto; padding: 4px 4px 10px; margin: -4px -4px 0; }
-.heat { display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 12px; gap: 3px; width: max-content; }
-.heat i { width: 12px; height: 12px; border-radius: 3px; background: var(--heat0); }
+.heat { display: grid; grid-template-rows: repeat(7, 16px); grid-auto-flow: column; grid-auto-columns: 16px; gap: 4px; width: max-content; }
+.heat i { width: 16px; height: 16px; border-radius: 4px; background: var(--heat0); }
 .heat i.l1 { background: var(--heat1); } .heat i.l2 { background: var(--heat2); } .heat i.l3 { background: var(--heat3); } .heat i.l4 { background: var(--heat4); }
 .heat i.today { outline: 1.5px solid var(--shu); outline-offset: 1px; }
 .heat i.empty { background: transparent; }
+.heat i.future { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .legend { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 
@@ -268,6 +269,23 @@ details.fold > summary h2::before { content: ""; width: 8px; height: 8px; border
 details.fold:not([open]) > summary h2::before { transform: translateY(-1px) rotate(-45deg); }
 details.fold:not([open]) { margin-bottom: 14px; }
 .fold-body { display: grid; gap: 12px; margin-top: 12px; }
+/* compact theory list */
+.lrows { overflow: hidden; }
+.lrow { display: flex; align-items: center; gap: 10px; padding: 4px 12px 4px 4px; border-top: 1px solid var(--line); }
+.lrows > .lrow:first-child { border-top: 0; }
+.lrow-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; background: none; border: 0; padding: 10px 8px; text-align: left; cursor: pointer; border-radius: 8px; }
+.lrow-main:hover { background: var(--paper); }
+.lrow-no { color: var(--muted); font-size: 13px; min-width: 1.8em; font-variant-numeric: tabular-nums; }
+.lrow-title { font-family: var(--font-text); font-weight: 600; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lrow.open .lrow-title { white-space: normal; }
+.lrow-side { display: flex; align-items: center; gap: 10px; flex: none; }
+.lrow-detail { padding: 4px 16px 16px; display: grid; gap: 10px; }
+.lrow-detail .row-meta b.good { color: var(--ok); } .lrow-detail .row-meta b.mid { color: var(--warn); } .lrow-detail .row-meta b.low { color: var(--shu); }
+.filters select.input { width: auto; flex: 0 1 auto; }
+@media (max-width: 600px) {
+  .lrow-side .dots { display: none; }
+  .filters .input { flex: 1 1 40%; }
+}
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -743,14 +761,18 @@ const FOLD_KEY = 'riron-drill-fold';
 let FOLD = {}; try { FOLD = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { FOLD = {}; }
 function foldAttr(k) { return FOLD[k] === false ? '' : ' open'; }
 function lastDays(n) { const t = dstr(); const out = []; for (let i = 0; i < n; i++) out.push(addDays(t, -i)); return out; }
+const HEAT_FIRST = '2026-11-28';
+const HEAT_DAYS = 70; // 10 weeks
+function heatStart() { const t = dstr(); const roll = addDays(t, -(HEAT_DAYS - 1)); return roll > HEAT_FIRST ? roll : HEAT_FIRST; }
 function heatHtml() {
-  const today = dstr(); const td = parseD(today);
-  const weeks = 18; const start = addDays(today, -((weeks - 1) * 7 + td.getDay()));
-  let cells = ''; let d = start;
-  while (daysBetween(d, today) >= 0) {
-    const n = (S.log.days[d] || {}).n || 0;
-    const l = n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 5 ? 3 : 4;
-    cells += '<i class="l' + l + (d === today ? ' today' : '') + '" title="' + jpDate(d) + '：' + n + '回"></i>';
+  const today = dstr(); let d = heatStart(); let cells = '';
+  for (let i = 0; i < HEAT_DAYS; i++) {
+    if (d > today) cells += '<i class="future" title="' + jpDate(d) + '"></i>';
+    else {
+      const n = (S.log.days[d] || {}).n || 0;
+      const l = n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 5 ? 3 : 4;
+      cells += '<i class="l' + l + (d === today ? ' today' : '') + '" title="' + jpDate(d) + '：' + n + '回"></i>';
+    }
     d = addDays(d, 1);
   }
   return cells;
@@ -783,7 +805,7 @@ function viewHome() {
     '<div class="stat"><span class="eyebrow">本試験まで</span>' + (exam !== null && exam >= 0
       ? '<span class="big num">' + exam + '<small>日</small></span><span class="note">' + esc(S.settings.exam.replace(/-/g, '/')) + '</span>'
       : '<span class="note">試験日を設定すると残り日数を表示します</span><button class="linkbtn" data-act="open-settings" type="button">試験日を設定</button>') + '</div>' +
-    '</div><div class="heat-wrap"><div class="section-head"><span class="eyebrow">練習した日（直近18週）</span>' +
+    '</div><div class="heat-wrap"><div class="section-head"><span class="eyebrow">練習した日（' + (heatStart() === HEAT_FIRST ? jpDate(HEAT_FIRST) + 'から10週間' : '直近10週間') + '）</span>' +
       '<span class="legend">少<i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i>多</span></div>' +
       '<div class="heat-scroll"><div class="heat">' + heatHtml() + '</div></div></div></div></div></details>';
 
@@ -857,51 +879,48 @@ function viewList() {
   if (sort === 'recent') list.sort((a, b) => String(b.last || '').localeCompare(String(a.last || '')));
   if (sort === 'due') list.sort((a, b) => String((a.srs && a.srs.due) || '9999').localeCompare(String((b.srs && b.srs.due) || '9999')));
 
-  let h = '<div class="section"><div class="section-head"><h2>理論一覧 <span class="note num">' + list.length + ' / ' + all.length + '題</span></h2>' +
-    '<button class="btn primary small" type="button" data-act="new">＋ 理論を登録</button></div>' +
-    '<div class="listbar"><div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・番号・本文の言葉で探す" value="' + esc(S.q) + '">' +
-    '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順（分類ごと）'], ['level', '習熟度の低い順'], ['due', '復習日の近い順'], ['recent', '最近練習した順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
-    '<div class="seg">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙未達']].map(([v, l]) => '<button type="button" data-act="lst" data-v="' + v + '" aria-pressed="' + (st === v) + '">' + l + '</button>').join('') + '</div>' +
+  let h = '<div class="section"><div class="section-head"><h2>理論一覧 <span class="note num">' + (list.length === all.length ? all.length + '題' : list.length + ' / ' + all.length + '題') + '</span></h2></div>' +
+    '<div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・本文で探す" value="' + esc(S.q) + '">' +
+    '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+    '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
     (cats.length > 1 ? '<div class="seg"><button type="button" data-act="cat" data-cat="" aria-pressed="' + (!S.cat) + '">全分類</button>' + cats.map(c => '<button type="button" data-act="cat" data-cat="' + esc(c) + '" aria-pressed="' + (S.cat === c) + '">' + esc(c) + '</button>').join('') + '</div>' : '') +
-    '</div></div>';
+    '</div>';
 
   if (!all.length) return h + '<div class="card empty">まだ理論が登録されていません。<button class="btn primary" data-act="new" type="button">＋ 理論を登録</button></div>';
   if (!list.length) return h + '<div class="card empty">条件に合う理論はありません。</div>';
 
-  const card = t => {
+  const row = t => {
     const due = t.srs && t.srs.due && t.srs.due <= today;
-    const lastS = t.hist.length ? t.hist[t.hist.length - 1] : null;
-    const bs = [['写経', bestOf(t, ['shakyo'])], ['穴あき', bestOf(t, ['ana1', 'ana2', 'ana3', 'ana4'])], ['白紙', bestOf(t, ['hakushi'])], ['紙', bestOf(t, ['kami'])]];
-    const open = S.openText && S.openText[t.id];
+    const open = S.openRow && S.openRow[t.id];
     const r = recMode(t);
-    return '<article class="card tcard' + (due ? ' due' : '') + '">' +
-      '<div class="tc-head">' + (t.no ? '<span class="no">' + esc(t.no) + '</span>' : '') + '<h4>' + esc(t.title) + '</h4>' +
-      (t.sample ? '<span class="chip sample">サンプル</span>' : '') + (due ? '<span class="chip due">今日の復習</span>' : '') + '</div>' +
-      '<div class="row-meta">' + dotsHtml(t) + '<span>' + esc(nextStepText(t)) + '</span></div>' +
-      '<div class="tc-best">' + bs.map(([l, v]) => '<div><span>' + l + '</span><b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></div>').join('') + '</div>' +
-      '<div class="row-meta num">' + (lastS ? '<span>最終練習 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') + '</span>' : '<span>未練習</span>') +
-      '<span>練習 ' + t.hist.length + '回</span>' + (t.srs && t.srs.due && !due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') +
-      '<span>' + normArr(t.text).length + '字</span></div>' +
-      '<div class="tc-acts">' + MODES.map(m => {
-        const rec = m.k === r.mode;
-        return '<button class="btn small' + (rec ? ' primary' : '') + '" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + m.k + '" data-lvl="' + (m.k === 'ana' ? (r.lvl || 2) : '') + '"' + (rec ? ' title="おすすめ"' : '') + '>' + m.t + '</button>';
-      }).join('') +
-      '<button class="btn small ghost" type="button" data-act="toggle-text" data-id="' + t.id + '" aria-expanded="' + !!open + '">' + (open ? '本文を閉じる' : '本文を見る') + '</button>' +
-      '<button class="btn small ghost" type="button" data-act="edit" data-id="' + t.id + '">編集</button></div>' +
-      (open ? '<div class="tc-text">' + fracHtml(t.text) + '</div>' : '') +
-      '</article>';
+    let x = '<div class="lrow' + (open ? ' open' : '') + '">' +
+      '<button class="lrow-main" type="button" data-act="toggle-row" data-id="' + t.id + '" aria-expanded="' + !!open + '">' +
+      '<span class="lrow-no">' + esc(t.no || '') + '</span><span class="lrow-title">' + esc(t.title) + '</span>' +
+      (due ? '<span class="chip due">復習</span>' : '') + (t.sample ? '<span class="chip sample">サンプル</span>' : '') + '</button>' +
+      '<span class="lrow-side">' + dotsHtml(t) +
+      '<button class="btn primary small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + r.mode + '" data-lvl="' + (r.lvl || '') + '">' + esc(recLabel(r)) + '</button></span></div>';
+    if (open) {
+      const bs = [['写経', bestOf(t, ['shakyo'])], ['穴あき', bestOf(t, ['ana1', 'ana2', 'ana3', 'ana4'])], ['白紙', bestOf(t, ['hakushi'])], ['紙', bestOf(t, ['kami'])]];
+      const lastS = t.hist.length ? t.hist[t.hist.length - 1] : null;
+      x += '<div class="lrow-detail">' +
+        '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
+        '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
+        (t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
+        '<div class="tc-text">' + fracHtml(t.text) + '</div>' +
+        '<div class="tc-acts">' + MODES.map(m => '<button class="btn small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + m.k + '" data-lvl="' + (m.k === 'ana' ? (r.lvl || 2) : '') + '">' + m.t + '</button>').join('') +
+        '<button class="btn small ghost" type="button" data-act="edit" data-id="' + t.id + '">編集</button></div></div>';
+    }
+    return x;
   };
 
-  if (sort === 'no') {
+  if (sort === 'no' && cats.length > 1 && !S.cat) {
     const groups = {};
     list.forEach(t => { const c = t.cat || '未分類'; (groups[c] = groups[c] || []).push(t); });
     Object.keys(groups).forEach(c => {
-      const g = groups[c];
-      const done = g.filter(t => level(t) >= 4).length;
-      h += '<section class="section tgroup"><h3>' + esc(c) + '<span class="note num">' + g.length + '題・白紙クリア ' + done + '題</span></h3><div class="tgrid">' + g.map(card).join('') + '</div></section>';
+      h += '<section class="section tgroup"><h3>' + esc(c) + '<span class="note num">' + groups[c].length + '題</span></h3><div class="card lrows">' + groups[c].map(row).join('') + '</div></section>';
     });
   } else {
-    h += '<div class="tgrid">' + list.map(card).join('') + '</div>';
+    h += '<div class="card lrows">' + list.map(row).join('') + '</div>';
   }
   return h;
 }
@@ -1228,6 +1247,7 @@ document.addEventListener('click', async e => {
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
+  else if (act === 'toggle-row') { S.openRow = S.openRow || {}; S.openRow[el.dataset.id] = !S.openRow[el.dataset.id]; render(); }
   else if (act === 'toggle-text') { S.openText = S.openText || {}; S.openText[el.dataset.id] = !S.openText[el.dataset.id]; render(); }
   else if (act === 'new') { go({ view: 'edit' }); }
   else if (act === 'edit') { go({ view: 'edit', id: el.dataset.id }); }
@@ -1353,6 +1373,7 @@ document.addEventListener('change', e => {
   else if (t.id === 'set-goal') { S.settings.goal = Math.max(1, Math.min(50, Number(t.value) || 3)); saveSettings(); S.openSettings = true; render(); }
   else if (t.id === 'set-exam') { S.settings.exam = t.value; saveSettings(); S.openSettings = true; render(); }
   else if (t.id === 'lst-sort') { S.lsort = t.value; render(); }
+  else if (t.id === 'lst-filter') { S.lst = t.value; render(); }
   else if (t.id === 'set-space') { S.settings.ignoreSpace = t.checked; saveSettings(); }
   else if (t.id === 'imp-file' && t.files && t.files[0]) { onImportFile(t.files[0]); t.value = ''; }
 });
