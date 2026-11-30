@@ -400,7 +400,27 @@ function toast(msg, ms = 2600) {
 const LS_KEY = 'riron-drill-v1';
 const CFG_KEY = 'riron-drill-api';
 const LOCAL_ONLY_KEY = 'riron-drill-localonly';
-function apiCfg() { try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch (e) { return null; } }
+// 接続先はURLの # 以降にも持たせる（サーバーには送られない）。ブックマークやホーム画面から開けば、端末の保存が消えても再入力不要。
+function cfgToHash(c) { try { return 'c=' + btoa(unescape(encodeURIComponent(JSON.stringify({ u: c.url, t: c.token })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); } catch (e) { return ''; } }
+function cfgFromHash() {
+  const m = /(?:^#|&)c=([A-Za-z0-9_-]+)/.exec(location.hash || ''); if (!m) return null;
+  try { const j = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); return j && j.u && j.t ? { url: j.u, token: j.t } : null; } catch (e) { return null; }
+}
+let CFG_MEM = null;
+function apiCfg() {
+  if (CFG_MEM) return CFG_MEM;
+  let c = null; try { c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch (e) {}
+  const h = cfgFromHash();
+  if (!c && h) { c = h; try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {} }
+  if (c) CFG_MEM = c;
+  return c;
+}
+function keepCfgInUrl() {
+  const c = apiCfg(); if (!c) return;
+  const h = '#' + cfgToHash(c);
+  if (h.length > 3 && location.hash !== h) { try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) {} }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+}
 async function apiCall(payload, cfg) {
   const c = cfg || apiCfg();
   let res;
@@ -856,7 +876,7 @@ function viewHome() {
     '<div class="field"><span class="lbl">配色</span><div class="skins">' + SKINS.map(k => '<button class="skin" type="button" data-act="skin" data-skin="' + k.k + '" aria-pressed="' + ((S.settings.skin || 'auto') === k.k) + '"><i style="background:' + k.sw + '"></i>' + k.t + '</button>').join('') + '</div></div>' +
     '<label class="check"><input type="checkbox" id="set-space"' + (S.settings.ignoreSpace ? ' checked' : '') + '> 採点で空白・改行を無視する（Kindleからの貼り付け向け）</label>' +
     '<div class="field"><span class="lbl">保存先</span><span class="note">' + (Store.mode === 'api'
-      ? 'あなたのGoogleスプレッドシートに保存しています。同じ合言葉を入れた端末どうしで記録と本文が同期されます。<button class="linkbtn" type="button" data-act="api-reset">接続先を変更</button>'
+      ? 'あなたのGoogleスプレッドシートに保存しています。同じ合言葉を入れた端末どうしで記録と本文が同期されます。いま開いているページ（アドレスに #c=… が付いた状態）をブックマークかホーム画面に追加しておくと、次からURLと合言葉の入力は要りません。アドレスには合言葉が含まれるので人に送らないでください。<button class="linkbtn" type="button" data-act="api-reset">接続先を変更</button>'
       : 'このブラウザの中だけに保存しています。消えないよう、ときどきバックアップを書き出してください。') + '</span></div>' +
     '<div class="actions"><button class="btn small" type="button" data-act="export">バックアップを書き出す</button>' +
     '<label class="btn small" for="imp-file">バックアップを読み込む</label><input type="file" id="imp-file" accept="application/json,.json" hidden></div>' +
@@ -1442,6 +1462,7 @@ function bootPages() {
   window.__stage = '接続設定の確認';
   let localOnly = false; try { localOnly = localStorage.getItem(LOCAL_ONLY_KEY) === '1'; } catch (e) {}
   if (!apiCfg() && !localOnly) { $('#view').innerHTML = setupHtml(''); return; }
+  keepCfgInUrl();
   boot();
 }
 document.addEventListener('submit', async e => {
@@ -1453,6 +1474,7 @@ document.addEventListener('submit', async e => {
   try {
     await apiCall({ action: 'load' }, { url, token });
     try { localStorage.setItem(CFG_KEY, JSON.stringify({ url, token })); localStorage.removeItem(LOCAL_ONLY_KEY); } catch (x) {}
+    CFG_MEM = { url, token }; keepCfgInUrl();
     location.reload();
   } catch (err) {
     $('#view').innerHTML = setupHtml(err && err.code === 'token'
@@ -1463,7 +1485,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (el.dataset.act === 'local-only') { try { localStorage.setItem(LOCAL_ONLY_KEY, '1'); } catch (x) {} boot(); }
-  if (el.dataset.act === 'api-reset') { try { localStorage.removeItem(CFG_KEY); localStorage.removeItem(LOCAL_ONLY_KEY); } catch (x) {} location.reload(); }
+  if (el.dataset.act === 'api-reset') { try { localStorage.removeItem(CFG_KEY); localStorage.removeItem(LOCAL_ONLY_KEY); } catch (x) {} location.replace(location.pathname + location.search); }
 });
 bootPages();
 window.addEventListener('pagehide', commitPartial);
