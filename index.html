@@ -786,15 +786,17 @@ function foldAttr(k) { if (FOLD_START_CLOSED.includes(k)) return FOLD[k] === tru
 function lastDays(n) { const t = dstr(); const out = []; for (let i = 0; i < n; i++) out.push(addDays(t, -i)); return out; }
 const HEAT_FIRST = '2026-11-28';
 const HEAT_DAYS = 70; // 10 weeks
+const HEAT_GOAL = 3000;
 function heatStart() { const t = dstr(); const roll = addDays(t, -(HEAT_DAYS - 1)); return roll > HEAT_FIRST ? roll : HEAT_FIRST; }
 function heatHtml() {
   const today = dstr(); let d = heatStart(); let cells = '';
   for (let i = 0; i < HEAT_DAYS; i++) {
     if (d > today) cells += '<i class="future" title="' + jpDate(d) + '"></i>';
     else {
-      const n = (S.log.days[d] || {}).n || 0;
-      const l = n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 5 ? 3 : 4;
-      cells += '<i class="l' + l + (d === today ? ' today' : '') + '" title="' + jpDate(d) + '：' + n + '回"></i>';
+      const x = S.log.days[d] || {}; const ch = (x.c || 0) + (x.w || 0);
+      // 文字数で色分け（目標3,000字で一番濃い色）
+      const l = ch <= 0 ? 0 : ch < 1000 ? 1 : ch < 2000 ? 2 : ch < HEAT_GOAL ? 3 : 4;
+      cells += '<i class="l' + l + (d === today ? ' today' : '') + '" title="' + jpDate(d) + '：' + ch.toLocaleString() + '字"></i>';
     }
     d = addDays(d, 1);
   }
@@ -829,7 +831,7 @@ function viewHome() {
       ? '<span class="big num">' + exam + '<small>日</small></span><span class="note">' + esc(S.settings.exam.replace(/-/g, '/')) + '</span>'
       : '<span class="note">試験日を設定すると残り日数を表示します</span><button class="linkbtn" data-act="open-settings" type="button">試験日を設定</button>') + '</div>' +
     '</div><div class="heat-wrap"><div class="section-head"><span class="eyebrow">練習した日（' + (heatStart() === HEAT_FIRST ? jpDate(HEAT_FIRST) + 'から10週間' : '直近10週間') + '）</span>' +
-      '<span class="legend">少<i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i>多</span></div>' +
+      '<span class="legend">0字<i style="background:var(--heat0)"></i><i style="background:var(--heat1)" title="1〜999字"></i><i style="background:var(--heat2)" title="1,000〜1,999字"></i><i style="background:var(--heat3)" title="2,000〜2,999字"></i><i style="background:var(--heat4)" title="3,000字以上"></i>3,000字</span></div>' +
       '<div class="heat-scroll"><div class="heat">' + heatHtml() + '</div></div></div></div></div></details>';
 
   // review
