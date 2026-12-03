@@ -433,6 +433,27 @@ async function apiCall(payload, cfg) {
   if (!j || !j.ok) { const err = new Error((j && j.error) || 'error'); err.code = j && j.error; throw err; }
   return j;
 }
+// スプレッドシートにまだ届いていない変更（オフライン中の保存など）。届くまで端末に残し、次に開いたとき再送する。
+const DIRTY_KEY = 'riron-drill-dirty';
+const MIGRATED_KEY = 'riron-drill-sync2';
+function dirtyRead() { try { return JSON.parse(localStorage.getItem(DIRTY_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function dirtySet(id, v) { const d = dirtyRead(); if (v) d[id] = v; else delete d[id]; try { localStorage.setItem(DIRTY_KEY, JSON.stringify(d)); } catch (e) {} }
+function mergeLog(a, b) {
+  const out = { days: {}, timer: (a && a.timer) || (b && b.timer) || null };
+  [a, b].forEach(x => Object.entries((x && x.days) || {}).forEach(([d, r]) => {
+    const o = out.days[d] || (out.days[d] = {});
+    Object.entries(r || {}).forEach(([k, v]) => { if (typeof v === 'number') o[k] = Math.max(o[k] || 0, v); else if (!(k in o)) o[k] = v; });
+  }));
+  return out;
+}
+function localIsNewer(l, r) {
+  if (!r) return true;
+  const lu = String(l.updated || ''), ru = String(r.updated || '');
+  if (lu !== ru) return lu > ru;
+  const ll = String(l.last || ''), rl = String(r.last || '');
+  if (ll !== rl) return ll > rl;
+  return ((l.hist || []).length) > ((r.hist || []).length);
+}
 const Store = {
   mode: 'local', chains: {},
   lsRead() { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { return {}; } },
@@ -445,8 +466,21 @@ const Store = {
       const j = await Promise.race([apiCall({ action: 'load' }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20000))]);
       const docs = {};
       Object.entries(j.docs || {}).forEach(([id, s]) => { try { docs[id] = JSON.parse(s); } catch (e) {} });
+      // 端末にだけある変更を捨てずに統合して再送する
+      const dirty = dirtyRead();
+      let first = false; try { first = localStorage.getItem(MIGRATED_KEY) !== '1'; } catch (e) {}
+      const resend = [];
+      Object.entries(local).forEach(([id, l]) => {
+        const r = docs[id];
+        if (id === 'log') { if (dirty[id] || first) { const m = mergeLog(r, l); if (JSON.stringify(m) !== JSON.stringify(r)) { docs[id] = m; resend.push(id); } } return; }
+        if (dirty[id] === 'del') return;
+        if (dirty[id] || (first && /^t_/.test(id))) { if (localIsNewer(l, r)) { docs[id] = l; resend.push(id); } }
+      });
+      Object.keys(dirty).forEach(id => { if (dirty[id] === 'del') { if (docs[id]) { delete docs[id]; this.del(id); } else dirtySet(id, null); } else if (!resend.includes(id) && dirty[id] !== 'del') dirtySet(id, null); });
       this.lsWrite(docs);
-      return { docs, note: '' };
+      try { localStorage.setItem(MIGRATED_KEY, '1'); } catch (e) {}
+      resend.forEach(id => this.put(id, docs[id]));
+      return { docs, note: resend.filter(id => /^t_/.test(id)).length ? 'スプレッドシートに届いていなかった理論 ' + resend.filter(id => /^t_/.test(id)).length + ' 題を、この端末から送り直しました。' : '' };
     } catch (e) {
       return { docs: local, note: e && e.code === 'token'
         ? '合言葉が正しくないため、スプレッドシートに接続できませんでした。設定の「接続先を変更」から入れ直してください。'
@@ -457,17 +491,19 @@ const Store = {
     const all = this.lsRead(); all[id] = clone(data); this.lsWrite(all);
     if (this.mode !== 'api') return Promise.resolve();
     const body = JSON.stringify(data);
-    const send = () => apiCall({ action: 'put', id, json: body });
+    dirtySet(id, 'put');
+    const send = () => apiCall({ action: 'put', id, json: body }).then(r => { if (JSON.stringify(this.lsRead()[id]) === body) dirtySet(id, null); return r; });
     const p = (this.chains[id] || Promise.resolve()).catch(() => {}).then(() => send()
       .catch(() => new Promise(r => setTimeout(r, 1500)).then(send)));
     this.chains[id] = p;
-    p.catch(() => toast('スプレッドシートへの保存に失敗しました（この端末には保存済み）。', 4000));
+    p.catch(() => toast('スプレッドシートへの保存に失敗しました。この端末に残し、次に開いたとき自動で送り直します。', 4000));
     return p;
   },
   del(id) {
     const all = this.lsRead(); delete all[id]; this.lsWrite(all);
     if (this.mode !== 'api') return Promise.resolve();
-    const p = (this.chains[id] || Promise.resolve()).catch(() => {}).then(() => apiCall({ action: 'del', id }));
+    dirtySet(id, 'del');
+    const p = (this.chains[id] || Promise.resolve()).catch(() => {}).then(() => apiCall({ action: 'del', id })).then(r => { dirtySet(id, null); return r; });
     this.chains[id] = p; p.catch(() => toast('削除をスプレッドシートに反映できませんでした。'));
     return p;
   },
@@ -1475,7 +1511,7 @@ document.addEventListener('submit', async e => {
   const btn = $('#api-go'); btn.disabled = true; btn.textContent = '接続しています…';
   try {
     await apiCall({ action: 'load' }, { url, token });
-    try { localStorage.setItem(CFG_KEY, JSON.stringify({ url, token })); localStorage.removeItem(LOCAL_ONLY_KEY); } catch (x) {}
+    try { localStorage.setItem(CFG_KEY, JSON.stringify({ url, token })); localStorage.removeItem(LOCAL_ONLY_KEY); localStorage.removeItem(MIGRATED_KEY); } catch (x) {}
     CFG_MEM = { url, token }; keepCfgInUrl();
     location.reload();
   } catch (err) {
