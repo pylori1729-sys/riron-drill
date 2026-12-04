@@ -289,6 +289,15 @@ details.fold:not([open]) { margin-bottom: 14px; }
   .lrow-side .dots { display: none; }
   .filters .input { flex: 1 1 40%; }
 }
+/* importance + length */
+.chip.imp { padding: 1px 7px; font-weight: 700; flex: none; align-self: center; }
+.chip.imp-A, .imp-btn.imp-A[aria-pressed="true"] { background: var(--shu); color: #fff; }
+.chip.imp-B, .imp-btn.imp-B[aria-pressed="true"] { background: var(--warn); color: #fff; }
+.chip.imp-C, .imp-btn.imp-C[aria-pressed="true"] { background: var(--line); color: var(--ink); }
+.imp-pick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.imp-btn { min-width: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-weight: 600; cursor: pointer; }
+.imp-btn[aria-pressed="true"]:not(.imp-A):not(.imp-B):not(.imp-C) { background: var(--ai-soft); color: var(--ai); }
+.lrow-len { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -680,6 +689,10 @@ function missedRuns(map, ops) {
 
 /* ---------- records ---------- */
 function saveSettings() { return Store.put('settings', S.settings); }
+const IMPS = [['A', '重要度A（最重要）'], ['B', '重要度B'], ['C', '重要度C']];
+function impRank(t) { return t.imp === 'A' ? 0 : t.imp === 'B' ? 1 : t.imp === 'C' ? 2 : 3; }
+function impChip(t) { return t.imp ? '<span class="chip imp imp-' + t.imp + '" title="重要度' + t.imp + '">' + t.imp + '</span>' : ''; }
+function textLen(t) { return Array.from(String(t.text || '').replace(/[\s{}｛｝]/g, '')).length; }
 function saveTheory(id) { return Store.put(id, S.theories[id]); }
 
 function updateSrs(th, key, score) {
@@ -938,15 +951,19 @@ function viewList() {
   if (st === 'due') list = list.filter(t => t.srs && t.srs.due && t.srs.due <= today);
   if (st === 'new') list = list.filter(t => !t.hist.length);
   if (st === 'weak') list = list.filter(t => level(t) < 4);
+  if (/^imp[ABC]$/.test(st)) list = list.filter(t => t.imp === st.slice(3));
+  if (st === 'impNone') list = list.filter(t => !t.imp);
   const sort = S.lsort || 'no';
   if (sort === 'level') list.sort((a, b) => level(a) - level(b));
+  if (sort === 'imp') list.sort((a, b) => impRank(a) - impRank(b));
+  if (sort === 'len') list.sort((a, b) => textLen(b) - textLen(a));
   if (sort === 'recent') list.sort((a, b) => String(b.last || '').localeCompare(String(a.last || '')));
   if (sort === 'due') list.sort((a, b) => String((a.srs && a.srs.due) || '9999').localeCompare(String((b.srs && b.srs.due) || '9999')));
 
   let h = '<div class="section"><div class="section-head"><h2>理論一覧 <span class="note num">' + (list.length === all.length ? all.length + '題' : list.length + ' / ' + all.length + '題') + '</span></h2></div>' +
     '<div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・本文で探す" value="' + esc(S.q) + '">' +
-    '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-    '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+    '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ'], ['impA', '重要度A'], ['impB', '重要度B'], ['impC', '重要度C'], ['impNone', '重要度なし']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+    '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['imp', '重要度順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順'], ['len', '文字数の多い順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
     (cats.length > 1 ? '<div class="seg"><button type="button" data-act="cat" data-cat="" aria-pressed="' + (!S.cat) + '">全分類</button>' + cats.map(c => '<button type="button" data-act="cat" data-cat="' + esc(c) + '" aria-pressed="' + (S.cat === c) + '">' + esc(c) + '</button>').join('') + '</div>' : '') +
     '</div>';
 
@@ -959,14 +976,15 @@ function viewList() {
     const r = recMode(t);
     let x = '<div class="lrow' + (open ? ' open' : '') + '">' +
       '<button class="lrow-main" type="button" data-act="toggle-row" data-id="' + t.id + '" aria-expanded="' + !!open + '">' +
-      '<span class="lrow-no">' + esc(t.no || '') + '</span><span class="lrow-title">' + esc(t.title) + '</span>' +
+      '<span class="lrow-no">' + esc(t.no || '') + '</span>' + impChip(t) + '<span class="lrow-title">' + esc(t.title) + '</span>' +
       (due ? '<span class="chip due">復習</span>' : '') + (t.sample ? '<span class="chip sample">サンプル</span>' : '') + '</button>' +
-      '<span class="lrow-side">' + dotsHtml(t) +
+      '<span class="lrow-side"><span class="lrow-len num">' + textLen(t).toLocaleString() + '字</span>' + dotsHtml(t) +
       '<button class="btn primary small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + r.mode + '" data-lvl="' + (r.lvl || '') + '">' + esc(recLabel(r)) + '</button></span></div>';
     if (open) {
       const bs = [['写経', bestOf(t, ['shakyo'])], ['穴あき', bestOf(t, ['ana1', 'ana2', 'ana3', 'ana4'])], ['白紙', bestOf(t, ['hakushi'])], ['紙', bestOf(t, ['kami'])]];
       const lastS = t.hist.length ? t.hist[t.hist.length - 1] : null;
       x += '<div class="lrow-detail">' +
+        '<div class="imp-pick"><span class="note">重要度</span>' + [['A', 'A'], ['B', 'B'], ['C', 'C'], ['', 'なし']].map(([v, l]) => '<button type="button" class="imp-btn' + (v ? ' imp-' + v : '') + '" data-act="set-imp" data-id="' + t.id + '" data-v="' + v + '" aria-pressed="' + ((t.imp || '') === v) + '">' + l + '</button>').join('') + '</div>' +
         '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
         '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
         (t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
@@ -1000,6 +1018,7 @@ function viewEdit(id) {
     (t.sample ? '<div class="banner">これは動作を試すためのサンプルです（条文をもとに簡略化した文章）。不要になったら削除してください。</div>' : '') +
     '<div class="field-row"><div class="field" style="flex:0 1 120px"><label for="f-no">番号</label><input class="input" id="f-no" value="' + esc(t.no) + '" placeholder="例：3"></div>' +
     '<div class="field" style="flex:3 1 260px"><label for="f-title">タイトル</label><input class="input" id="f-title" required value="' + esc(t.title) + '" placeholder="例：相続税の納税義務者"></div></div>' +
+    '<div class="field"><label for="f-imp">重要度</label><select class="input" id="f-imp" style="max-width:220px"><option value="">なし</option>' + IMPS.map(([v, l]) => '<option value="' + v + '"' + (t.imp === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
     '<div class="field"><label for="f-cat">分類</label><input class="input" id="f-cat" list="cat-list" value="' + esc(t.cat) + '" placeholder="例：総則・納税義務者">' +
     '<datalist id="cat-list">' + CATS.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></div>' +
     '<div class="field"><label for="f-text">本文 <span class="note num" id="f-count">' + len + '字</span></label>' +
@@ -1311,6 +1330,7 @@ document.addEventListener('click', async e => {
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
+  else if (act === 'set-imp') { const th = S.theories[el.dataset.id]; if (th) { if (el.dataset.v) th.imp = el.dataset.v; else delete th.imp; saveTheory(el.dataset.id); render(); } }
   else if (act === 'toggle-row') { S.openRow = S.openRow || {}; S.openRow[el.dataset.id] = !S.openRow[el.dataset.id]; render(); }
   else if (act === 'toggle-text') { S.openText = S.openText || {}; S.openText[el.dataset.id] = !S.openText[el.dataset.id]; render(); }
   else if (act === 'new') { go({ view: 'edit' }); }
@@ -1390,7 +1410,7 @@ document.addEventListener('submit', e => {
   if (!title || !text) { toast('タイトルと本文を入力してください。'); return; }
   const prev = S.theories[id];
   const t = prev ? prev : mkTheory();
-  t.no = $('#f-no').value.trim(); t.title = title; t.cat = $('#f-cat').value.trim(); t.text = text; t.updated = dstr();
+  t.no = $('#f-no').value.trim(); if ($('#f-imp').value) t.imp = $('#f-imp').value; else delete t.imp; t.title = title; t.cat = $('#f-cat').value.trim(); t.text = text; t.updated = dstr();
   if (prev && prev.sample && prev.text !== text) delete t.sample;
   S.theories[id] = t; saveTheory(id);
   const ec = editChars(), es = editSecs();
