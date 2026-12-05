@@ -298,6 +298,16 @@ details.fold:not([open]) { margin-bottom: 14px; }
 .imp-btn { min-width: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-weight: 600; cursor: pointer; }
 .imp-btn[aria-pressed="true"]:not(.imp-A):not(.imp-B):not(.imp-C) { background: var(--ai-soft); color: var(--ai); }
 .lrow-len { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+/* 本文の書式・赤シート */
+.mk-r { color: var(--shu); font-weight: 600; }
+.mk-b { font-weight: 800; }
+.mk-i { font-style: italic; }
+.sheet .mk-r { color: transparent; background: var(--shu-soft); border-bottom: 2px solid var(--shu); border-radius: 3px; cursor: pointer; }
+.sheet .mk-r.peek { color: var(--shu); background: transparent; }
+.sheet .mk-r .frac { visibility: inherit; }
+.readbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.fmtbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.fmtbar .fmt-r { color: var(--shu); font-weight: 700; }
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -657,6 +667,37 @@ function balancedRange(roles, a, b) {
   return d === 0;
 }
 const plainFrac = s => s.replace(/[{}｛｝]/g, '');
+// 本文の書式: [[赤字]] **太字** __斜体__ 。練習・文字数では印を取り除く
+const MARK_RE = /\[\[|\]\]|\*\*|__/g;
+function stripMarks(str) { return String(str || '').replace(MARK_RE, ''); }
+function hasMarks(str) { return /\[\[|\]\]|\*\*|__/.test(str || ''); }
+let MK_G = 0;
+function markHtml(str) {
+  const src = String(str || ''); const chars = []; const sty = [];
+  let r = 0, b = 0, it = 0, i = 0, g = 0;
+  while (i < src.length) {
+    const two = src.substr(i, 2);
+    if (two === '[[') { r = 1; g = ++MK_G; i += 2; continue; }
+    if (two === ']]') { r = 0; i += 2; continue; }
+    if (two === '**') { b ^= 1; i += 2; continue; }
+    if (two === '__') { it ^= 1; i += 2; continue; }
+    const cp = src.codePointAt(i); const c = String.fromCodePoint(cp);
+    chars.push(c); sty.push((r ? 'r' + g : '') + '|' + (b ? 'b' : '') + (it ? 'i' : '')); i += c.length;
+  }
+  const roles = fracRoles(chars);
+  let out = '', cur = '';
+  const open = st => { if (!st || st === '|') return ''; const [rg, bi] = st.split('|'); const cls = [];
+    if (rg) cls.push('mk-r'); if (bi.includes('b')) cls.push('mk-b'); if (bi.includes('i')) cls.push('mk-i');
+    return '<span class="' + cls.join(' ') + '"' + (rg ? ' data-mk="' + rg + '" data-act="mk-peek"' : '') + '>'; };
+  const close = () => { if (cur && cur !== '|') out += '</span>'; cur = ''; };
+  chars.forEach((c, k) => {
+    if (roles[k]) { close(); out += roleHtml(roles[k], ''); return; }
+    if (sty[k] !== cur) { close(); cur = sty[k]; out += open(cur); }
+    out += dispChar(c);
+  });
+  close();
+  return out;
+}
 
 // Original text with what was missed (red) and what was extra (struck), for 白紙・写経 results
 function diffHtml(map, ops, bArr) {
@@ -692,7 +733,7 @@ function saveSettings() { return Store.put('settings', S.settings); }
 const IMPS = [['A', '重要度A（最重要）'], ['B', '重要度B'], ['C', '重要度C']];
 function impRank(t) { return t.imp === 'A' ? 0 : t.imp === 'B' ? 1 : t.imp === 'C' ? 2 : 3; }
 function impChip(t) { return t.imp ? '<span class="chip imp imp-' + t.imp + '" title="重要度' + t.imp + '">' + t.imp + '</span>' : ''; }
-function textLen(t) { return Array.from(String(t.text || '').replace(/[\s{}｛｝]/g, '')).length; }
+function textLen(t) { return Array.from(stripMarks(t.text).replace(/[\s{}｛｝]/g, '')).length; }
 function saveTheory(id) { return Store.put(id, S.theories[id]); }
 
 function updateSrs(th, key, score) {
@@ -742,7 +783,17 @@ function rawSecs() {
   return elapsed();
 }
 // typed on the registration screen (pasted text is not counted)
-function editChars() { const f = $('#f-text'); return E && f ? Math.max(0, normArr(f.value).length - E.base - E.pasted) : 0; }
+function fmtWrap(v) {
+  const f = $('#f-text'); if (!f) return;
+  let a = f.selectionStart, z = f.selectionEnd; const val = f.value;
+  if (v === 'x') { const seg = val.slice(a, z); const out = (a === z ? val : seg).replace(MARK_RE, '');
+    f.value = a === z ? out : val.slice(0, a) + out + val.slice(z); if (a !== z) f.setSelectionRange(a, a + out.length); }
+  else { if (a === z) { toast('先に本文の中で書式を付けたい部分を選んでください。'); return; }
+    const [o, c] = v === 'r' ? ['[[', ']]'] : v === 'b' ? ['**', '**'] : ['__', '__'];
+    f.value = val.slice(0, a) + o + val.slice(a, z) + c + val.slice(z); f.setSelectionRange(a, z + o.length + c.length); }
+  f.dispatchEvent(new Event('input', { bubbles: true })); f.focus();
+}
+function editChars() { const f = $('#f-text'); return E && f ? Math.max(0, normArr(stripMarks(f.value)).length - E.base - E.pasted) : 0; }
 function editSecs() { return E && E.start ? (Date.now() - E.start) / 1000 : 0; }
 function liveChars() { return E ? editChars() : Math.max(0, rawChars() - (P ? P.cc || 0 : 0)); }
 function liveSecs() { return E ? editSecs() : Math.max(0, rawSecs() - (P ? P.cs || 0 : 0)); }
@@ -806,7 +857,7 @@ try { const k0 = localStorage.getItem('riron-drill-skin'); if (k0 && k0 !== 'aut
 
 /* ---------- routing ---------- */
 function stopTimers() { if (P && P.tick) clearInterval(P.tick); if (P && P.deb) clearTimeout(P.deb); if (P && P.veilT) clearTimeout(P.veilT); }
-function go(route) { commitPartial(); stopTimers(); P = null; E = route.view === 'edit' ? { base: route.id && S.theories[route.id] ? normArr(S.theories[route.id].text).length : 0, pasted: 0, start: 0 } : null; S.route = route; render(); window.scrollTo(0, 0); }
+function go(route) { commitPartial(); stopTimers(); P = null; E = route.view === 'edit' ? { base: route.id && S.theories[route.id] ? normArr(stripMarks(S.theories[route.id].text)).length : 0, pasted: 0, start: 0 } : null; S.route = route; render(); window.scrollTo(0, 0); }
 function render() {
   const v = $('#view');
   if (!S.ready) { v.innerHTML = '<div class="loading">記録を読み込んでいます…</div>'; return; }
@@ -830,6 +881,7 @@ function dayEditHtml() {
     '<span class="note">練習で自動記録された時間（' + fmtHM(x.s) + '）はそのまま残ります。</span></form>';
 }
 const FOLD_KEY = 'riron-drill-fold';
+try { S.sheet = localStorage.getItem('riron-drill-sheet') === '1'; } catch (e) {}
 let FOLD = {}; try { FOLD = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { FOLD = {}; }
 // 今日の復習以下は、ページを開いたときは毎回閉じた状態から始める
 const FOLD_START_CLOSED = ['review', 'library', 'daily', 'method'];
@@ -946,7 +998,7 @@ function viewList() {
   const all = sortedTheories();
   const cats = Array.from(new Set(all.map(t => t.cat || '未分類')));
   const q = S.q.trim().toLowerCase();
-  let list = all.filter(t => (!S.cat || (t.cat || '未分類') === S.cat) && (!q || (t.title + ' ' + t.no + ' ' + t.cat + ' ' + t.text).toLowerCase().includes(q)));
+  let list = all.filter(t => (!S.cat || (t.cat || '未分類') === S.cat) && (!q || (t.title + ' ' + t.no + ' ' + t.cat + ' ' + stripMarks(t.text)).toLowerCase().includes(q)));
   const st = S.lst || 'all';
   if (st === 'due') list = list.filter(t => t.srs && t.srs.due && t.srs.due <= today);
   if (st === 'new') list = list.filter(t => !t.hist.length);
@@ -961,6 +1013,9 @@ function viewList() {
   if (sort === 'due') list.sort((a, b) => String((a.srs && a.srs.due) || '9999').localeCompare(String((b.srs && b.srs.due) || '9999')));
 
   let h = '<div class="section"><div class="section-head"><h2>理論一覧 <span class="note num">' + (list.length === all.length ? all.length + '題' : list.length + ' / ' + all.length + '題') + '</span></h2></div>' +
+    '<div class="readbar"><button class="btn small" type="button" data-act="open-all">' + (list.length && list.every(t => S.openRow && S.openRow[t.id]) ? '本文を全部閉じる' : '本文を全部開く') + '</button>' +
+    '<button class="btn small' + (S.sheet ? ' primary' : '') + '" type="button" data-act="sheet" aria-pressed="' + !!S.sheet + '">赤シート ' + (S.sheet ? 'オン' : 'オフ') + '</button>' +
+    '<span class="note">' + (S.sheet ? '隠れた赤字はタップすると表示されます' : '赤字は [[ ]] で囲むと付きます（編集画面のボタンで付けられます）') + '</span></div>' +
     '<div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・本文で探す" value="' + esc(S.q) + '">' +
     '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ'], ['impA', '重要度A'], ['impB', '重要度B'], ['impC', '重要度C'], ['impNone', '重要度なし']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['imp', '重要度順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順'], ['len', '文字数の多い順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
@@ -988,7 +1043,7 @@ function viewList() {
         '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
         '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
         (t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
-        '<div class="tc-text">' + fracHtml(t.text) + '</div>' +
+        '<div class="tc-text' + (S.sheet ? ' sheet' : '') + '">' + markHtml(t.text) + '</div>' +
         '<div class="tc-acts">' + MODES.map(m => '<button class="btn small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + m.k + '" data-lvl="' + (m.k === 'ana' ? (r.lvl || 2) : '') + '">' + m.t + '</button>').join('') +
         '<button class="btn small ghost" type="button" data-act="edit" data-id="' + t.id + '">編集</button></div></div>';
     }
@@ -1022,10 +1077,12 @@ function viewEdit(id) {
     '<div class="field"><label for="f-cat">分類</label><input class="input" id="f-cat" list="cat-list" value="' + esc(t.cat) + '" placeholder="例：総則・納税義務者">' +
     '<datalist id="cat-list">' + CATS.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></div>' +
     '<div class="field"><label for="f-text">本文 <span class="note num" id="f-count">' + len + '字</span></label>' +
+    '<div class="fmtbar"><span class="note">選んだ部分を</span><button type="button" class="btn small fmt-r" data-act="fmt" data-v="r">赤字</button><button type="button" class="btn small" data-act="fmt" data-v="b"><b>太字</b></button><button type="button" class="btn small" data-act="fmt" data-v="i"><i>斜体</i></button><button type="button" class="btn small ghost" data-act="fmt" data-v="x">書式を外す</button></div>' +
     '<textarea class="input src" id="f-text" required placeholder="理論サブノートの本文を貼り付けるか、見ながら入力します。">' + esc(t.text) + '</textarea>' +
     '<span class="note">計算式は <b>{分子/分母}</b> と書くと分数で表示されます。例：相続税額×{その者の課税価格/課税価格の合計額}。練習では波かっこは打たず、「その者の課税価格/課税価格の合計額」のように / で区切って入力します。</span>' +
-    '<div class="card orig preview" id="f-preview"' + (/[{｛]/.test(t.text || '') ? '' : ' hidden') + '>' + fracHtml(t.text || '') + '</div>' +
-    '<span class="note">Kindleでコピーできる量には上限があります。コピーできないときは、この欄に見ながら入力すること自体を最初の写経にしてください。ここで入力した文字数と時間も今日の記録に入ります（貼り付けた分は数えません）。本文はこのツールの保存領域にだけ保存されます。</span></div>' +
+    '<div class="card orig preview" id="f-preview"' + (/[{｛]/.test(t.text || '') || hasMarks(t.text) ? '' : ' hidden') + '>' + markHtml(t.text || '') + '</div>' +
+    '<span class="note">Kindleでコピーできる量には上限があります。コピーできないときは、この欄に見ながら入力すること自体を最初の写経にしてください。ここで入力した文字数と時間も今日の記録に入ります（貼り付けた分は数えません）。本文はこのツールの保存領域にだけ保存されます。</span>' +
+    '<span class="note">書式：本文の一部を選んで上のボタンを押すと、[[赤字]]・**太字**・__斜体__ の印が付きます（印は練習・文字数では無視されます）。</span></div>' +
     '<div class="actions"><button class="btn primary" type="submit">保存する</button>' +
     '<button class="btn ghost" type="button" data-act="list">キャンセル</button>' +
     (id ? '<span style="flex:1"></span><button class="btn danger" type="button" data-act="del" data-id="' + id + '">この理論を削除</button>' : '') +
@@ -1045,7 +1102,7 @@ function viewPractice(r) {
 
 function startPractice(r) {
   const t = S.theories[r.id];
-  P = { id: r.id, mode: r.mode, lvl: r.lvl || 2, map: normMap(t.text), started: 0, done: false, peeks: 0 };
+  P = { id: r.id, mode: r.mode, lvl: r.lvl || 2, map: normMap(stripMarks(t.text)), started: 0, done: false, peeks: 0 };
   const body = $('#pr-body');
   if (r.mode === 'shakyo') body.innerHTML = shakyoHtml();
   else if (r.mode === 'ana') { buildBlanks(); body.innerHTML = anaHtml(); }
@@ -1129,7 +1186,7 @@ function tokenize(text) {
 }
 function shuffle(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
 function buildBlanks() {
-  const text = S.theories[P.id].text; const lvl = Number(P.lvl);
+  const text = stripMarks(S.theories[P.id].text); const lvl = Number(P.lvl);
   const segs = [];
   if (lvl === 4) {
     const parts = text.split(/([、。\n])/);
@@ -1156,7 +1213,7 @@ function buildBlanks() {
 }
 function anaHtml() {
   let body = '';
-  const chars = Array.from(S.theories[P.id].text); const roles = fracRoles(chars); let off = 0;
+  const chars = Array.from(stripMarks(S.theories[P.id].text)); const roles = fracRoles(chars); let off = 0;
   const rr = len => { let h = ''; for (let k = off; k < off + len; k++) h += roles[k] ? roleHtml(roles[k], '') : dispChar(chars[k]); off += len; return h; };
   P.segs.forEach((s, i) => {
     if (!s.blank) { body += rr(Array.from(s.text).length); return; }
@@ -1196,7 +1253,7 @@ function kamiHtml() {
     '<div id="kami-b"></div><div id="pr-result"></div>';
 }
 function kamiUnits() {
-  return S.theories[P.id].text.replace(/。/g, '。\n').split('\n').map(s => s.trim()).filter(Boolean);
+  return stripMarks(S.theories[P.id].text).replace(/。/g, '。\n').split('\n').map(s => s.trim()).filter(Boolean);
 }
 
 /* ---------- results ---------- */
@@ -1330,6 +1387,10 @@ document.addEventListener('click', async e => {
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
+  else if (act === 'mk-peek') { if (S.sheet) document.querySelectorAll('.sheet [data-mk="' + el.dataset.mk + '"]').forEach(x => x.classList.toggle('peek')); }
+  else if (act === 'sheet') { S.sheet = !S.sheet; try { localStorage.setItem('riron-drill-sheet', S.sheet ? '1' : ''); } catch (x) {} render(); }
+  else if (act === 'open-all') { S.openRow = S.openRow || {}; const rows = Array.from(document.querySelectorAll('[data-act="toggle-row"]')).map(b => b.dataset.id); const allOpen = rows.every(id => S.openRow[id]); rows.forEach(id => { S.openRow[id] = !allOpen; }); render(); }
+  else if (act === 'fmt') { fmtWrap(el.dataset.v); }
   else if (act === 'set-imp') { const th = S.theories[el.dataset.id]; if (th) { if (el.dataset.v) th.imp = el.dataset.v; else delete th.imp; saveTheory(el.dataset.id); render(); } }
   else if (act === 'toggle-row') { S.openRow = S.openRow || {}; S.openRow[el.dataset.id] = !S.openRow[el.dataset.id]; render(); }
   else if (act === 'toggle-text') { S.openText = S.openText || {}; S.openText[el.dataset.id] = !S.openText[el.dataset.id]; render(); }
@@ -1378,7 +1439,7 @@ document.addEventListener('click', async e => {
   else if (act === 'kami-save') {
     if (P.done) return; P.done = true;
     const ks = kamiScore();
-    const chars = normArr(S.theories[P.id].text).length;
+    const chars = normArr(stripMarks(S.theories[P.id].text)).length;
     const info = await recordSession(P.id, 'kami', ks.score, Math.max(0, P.kamiSecs - (P.cs || 0)), 0, chars);
     const counts = [2, 1, 0].map(v => P.judge.filter(x => x === v).length);
     $('#kami-b').querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -1424,7 +1485,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'lib-q') { if (e.isComposing) return; S.q = t.value; const pos = t.selectionStart; render(); const n = $('#lib-q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) {} } return; }
   if (t.id === 'f-text' && E && !E.start) E.start = Date.now();
-  if (t.id === 'f-text') { $('#f-count').textContent = Array.from(t.value).length + '字'; const pv = $('#f-preview'); pv.hidden = !/[{｛]/.test(t.value); if (!pv.hidden) pv.innerHTML = fracHtml(t.value); return; }
+  if (t.id === 'f-text') { $('#f-count').textContent = Array.from(t.value).length + '字'; const pv = $('#f-preview'); pv.hidden = !/[{｛]/.test(t.value) && !hasMarks(t.value); if (!pv.hidden) pv.innerHTML = markHtml(t.value); return; }
   if (!P) return;
   if (t.id === 'inp') {
     ensureStarted();
