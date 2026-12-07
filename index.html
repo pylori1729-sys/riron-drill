@@ -669,10 +669,11 @@ function balancedRange(roles, a, b) {
 const plainFrac = s => s.replace(/[{}｛｝]/g, '');
 // 本文の書式: [[赤字]] **太字** __斜体__ 。練習・文字数では印を取り除く
 const MARK_RE = /\[\[|\]\]|\*\*|__/g;
+function autoRed(id) { return (S.red && S.red.by && S.red.by[id]) || null; }
 function stripMarks(str) { return String(str || '').replace(MARK_RE, ''); }
 function hasMarks(str) { return /\[\[|\]\]|\*\*|__/.test(str || ''); }
 let MK_G = 0;
-function markHtml(str) {
+function markHtml(str, phrases) {
   const src = String(str || ''); const chars = []; const sty = [];
   let r = 0, b = 0, it = 0, i = 0, g = 0;
   while (i < src.length) {
@@ -683,6 +684,14 @@ function markHtml(str) {
     if (two === '__') { it ^= 1; i += 2; continue; }
     const cp = src.codePointAt(i); const c = String.fromCodePoint(cp);
     chars.push(c); sty.push((r ? 'r' + g : '') + '|' + (b ? 'b' : '') + (it ? 'i' : '')); i += c.length;
+  }
+  // Claudeが選んだ重要語句（本文はそのまま、表示のときだけ赤字にする）
+  if (phrases && phrases.length && S.autoRed !== false) {
+    const plain = chars.join(''); const idx = new Map(); let o = 0; chars.forEach((c, k) => { idx.set(o, k); o += c.length; });
+    phrases.forEach(ph => { if (!ph) return; let at = plain.indexOf(ph);
+      while (at >= 0) { const k0 = idx.get(at); if (k0 !== undefined) { const gg = 'a' + (++MK_G); const n = Array.from(ph).length;
+          for (let k = k0; k < k0 + n && k < chars.length; k++) { const [rg, bi] = sty[k].split('|'); if (!rg) sty[k] = gg + '|' + bi; } }
+        at = plain.indexOf(ph, at + ph.length); } });
   }
   const roles = fracRoles(chars);
   let out = '', cur = '';
@@ -881,7 +890,7 @@ function dayEditHtml() {
     '<span class="note">練習で自動記録された時間（' + fmtHM(x.s) + '）はそのまま残ります。</span></form>';
 }
 const FOLD_KEY = 'riron-drill-fold';
-try { S.sheet = localStorage.getItem('riron-drill-sheet') === '1'; } catch (e) {}
+try { S.sheet = localStorage.getItem('riron-drill-sheet') === '1'; S.autoRed = localStorage.getItem('riron-drill-autored') !== 'off'; } catch (e) {}
 let FOLD = {}; try { FOLD = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { FOLD = {}; }
 // 今日の復習以下は、ページを開いたときは毎回閉じた状態から始める
 const FOLD_START_CLOSED = ['review', 'library', 'daily', 'method'];
@@ -1015,6 +1024,7 @@ function viewList() {
   let h = '<div class="section"><div class="section-head"><h2>理論一覧 <span class="note num">' + (list.length === all.length ? all.length + '題' : list.length + ' / ' + all.length + '題') + '</span></h2></div>' +
     '<div class="readbar"><button class="btn small" type="button" data-act="open-all">' + (list.length && list.every(t => S.openRow && S.openRow[t.id]) ? '本文を全部閉じる' : '本文を全部開く') + '</button>' +
     '<button class="btn small' + (S.sheet ? ' primary' : '') + '" type="button" data-act="sheet" aria-pressed="' + !!S.sheet + '">赤シート ' + (S.sheet ? 'オン' : 'オフ') + '</button>' +
+    (S.red && S.red.by && Object.keys(S.red.by).length ? '<button class="btn small" type="button" data-act="auto-red" aria-pressed="' + (S.autoRed !== false) + '">Claudeの赤字 ' + (S.autoRed !== false ? 'オン' : 'オフ') + '</button>' : '') +
     '<span class="note">' + (S.sheet ? '隠れた赤字はタップすると表示されます' : '赤字は [[ ]] で囲むと付きます（編集画面のボタンで付けられます）') + '</span></div>' +
     '<div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・本文で探す" value="' + esc(S.q) + '">' +
     '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ'], ['impA', '重要度A'], ['impB', '重要度B'], ['impC', '重要度C'], ['impNone', '重要度なし']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
@@ -1043,7 +1053,7 @@ function viewList() {
         '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
         '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
         (t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
-        '<div class="tc-text' + (S.sheet ? ' sheet' : '') + '">' + markHtml(t.text) + '</div>' +
+        '<div class="tc-text' + (S.sheet ? ' sheet' : '') + '">' + markHtml(t.text, autoRed(t.id)) + '</div>' +
         '<div class="tc-acts">' + MODES.map(m => '<button class="btn small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + m.k + '" data-lvl="' + (m.k === 'ana' ? (r.lvl || 2) : '') + '">' + m.t + '</button>').join('') +
         '<button class="btn small ghost" type="button" data-act="edit" data-id="' + t.id + '">編集</button></div></div>';
     }
@@ -1388,6 +1398,7 @@ document.addEventListener('click', async e => {
   else if (act === 'list') { go({ view: 'list' }); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
   else if (act === 'mk-peek') { if (S.sheet) document.querySelectorAll('.sheet [data-mk="' + el.dataset.mk + '"]').forEach(x => x.classList.toggle('peek')); }
+  else if (act === 'auto-red') { S.autoRed = S.autoRed === false; try { localStorage.setItem('riron-drill-autored', S.autoRed ? '' : 'off'); } catch (x) {} render(); }
   else if (act === 'sheet') { S.sheet = !S.sheet; try { localStorage.setItem('riron-drill-sheet', S.sheet ? '1' : ''); } catch (x) {} render(); }
   else if (act === 'open-all') { S.openRow = S.openRow || {}; const rows = Array.from(document.querySelectorAll('[data-act="toggle-row"]')).map(b => b.dataset.id); const allOpen = rows.every(id => S.openRow[id]); rows.forEach(id => { S.openRow[id] = !allOpen; }); render(); }
   else if (act === 'fmt') { fmtWrap(el.dataset.v); }
@@ -1557,6 +1568,7 @@ async function bootInner() {
     if (!d || typeof d !== 'object') return;
     if (id === 'settings') Object.assign(S.settings, d);
     else if (id === 'log') S.log = { days: Object.assign({}, d.days || {}), timer: d.timer || null };
+    else if (id === 'redmarks') S.red = d;
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
   S.note = note; S.ready = true;
@@ -1622,6 +1634,7 @@ document.addEventListener('visibilitychange', async () => {
     if (!d || typeof d !== 'object') return;
     if (id === 'settings') Object.assign(S.settings, d);
     else if (id === 'log') S.log = { days: Object.assign({}, d.days || {}), timer: d.timer || null };
+    else if (id === 'redmarks') S.red = d;
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
   applySkin(); render(); updateDock();
