@@ -308,6 +308,19 @@ details.fold:not([open]) { margin-bottom: 14px; }
 .readbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .fmtbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
 .fmtbar .fmt-r { color: var(--shu); font-weight: 700; }
+/* 赤字の編集・柱の暗記 */
+.redbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.redit { outline: 2px dashed var(--shu); outline-offset: 2px; }
+.redit .mk-r { cursor: pointer; text-decoration: line-through dotted; }
+.pillar { padding: 12px 14px; display: grid; gap: 8px; }
+.pillar-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.pl-row { display: grid; grid-template-columns: 2.2em 1fr; gap: 4px 8px; align-items: center; }
+.pl-no { font-weight: 700; color: var(--muted); }
+.pl-res { grid-column: 2; font-size: 14px; }
+.pl-res:empty { display: none; }
+.pl-res.good { color: var(--ok); font-weight: 700; }
+.pl-res.low { color: var(--shu); }
+.pl-res.show { color: var(--ink); }
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -669,16 +682,45 @@ function balancedRange(roles, a, b) {
 const plainFrac = s => s.replace(/[{}｛｝]/g, '');
 // 本文の書式: [[赤字]] **太字** __斜体__ 。練習・文字数では印を取り除く
 const MARK_RE = /\[\[|\]\]|\*\*|__/g;
+function pillars(t) {
+  return stripMarks(t.text).split('\n').map(l => /^\s*([0-9０-９]+)\s*[\.．]\s*(.*)$/.exec(l)).filter(Boolean)
+    .map(m => ({ no: m[1].normalize('NFKC'), head: m[2].trim() })).filter(x => x.head);
+}
+function pillarHtml(t) {
+  const ps = pillars(t);
+  if (!ps.length) return '<div class="pillar card"><span class="note">本文に「1.」「2.」で始まる行が見つかりませんでした。</span></div>';
+  return '<div class="pillar card" data-id="' + t.id + '"><div class="pillar-head"><b>柱の暗記</b><span class="note">' + ps.length + '本。番号の見出しを思い出して入力し、答え合わせします（その間は本文を隠しています）。</span></div>' +
+    ps.map((x, i) => '<div class="pl-row"><span class="pl-no num">' + esc(x.no) + '.</span><input class="input pl-in" data-i="' + i + '" autocomplete="off" placeholder="見出しを入力"><span class="pl-res" data-i="' + i + '"></span></div>').join('') +
+    '<div class="actions"><button class="btn primary small" type="button" data-act="pl-check" data-id="' + t.id + '">答え合わせ</button><button class="btn small" type="button" data-act="pl-show" data-id="' + t.id + '">答えを見る</button><button class="btn small ghost" type="button" data-act="pl-reset" data-id="' + t.id + '">やり直す</button></div></div>';
+}
+function plCheck(id, show) {
+  const ps = pillars(S.theories[id]); const box = document.querySelector('.pillar[data-id="' + id + '"]'); if (!box) return;
+  let ok = 0;
+  ps.forEach((x, i) => { const inp = box.querySelector('.pl-in[data-i="' + i + '"]'); const res = box.querySelector('.pl-res[data-i="' + i + '"]');
+    const hit = normArr(inp.value).join('') === normArr(x.head).join('') && inp.value.trim() !== ''; if (hit) ok++;
+    res.className = 'pl-res ' + (hit ? 'good' : show ? 'show' : 'low');
+    res.innerHTML = hit ? '○' : (show ? '' : '× ') + esc(x.head); });
+  if (!show) toast(ps.length + '本中 ' + ok + '本 正解');
+}
+let LASTSEL = null;
+document.addEventListener('selectionchange', () => {
+  const sel = window.getSelection(); if (!sel || sel.isCollapsed) return;
+  const box = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('.redit');
+  if (box) LASTSEL = { id: box.dataset.id, text: sel.toString() };
+});
+function redList(id) { S.red = S.red || { v: 1, by: {} }; S.red.by = S.red.by || {}; return (S.red.by[id] = S.red.by[id] || []); }
+function saveRed() { S.red.updated = dstr(); Store.put('redmarks', S.red); }
+function redCount(html) { return new Set((html.match(/data-mk="[^"]+"/g) || [])).size; }
 function autoRed(id) { return (S.red && S.red.by && S.red.by[id]) || null; }
 function stripMarks(str) { return String(str || '').replace(MARK_RE, ''); }
 function hasMarks(str) { return /\[\[|\]\]|\*\*|__/.test(str || ''); }
 let MK_G = 0;
 function markHtml(str, phrases) {
   const src = String(str || ''); const chars = []; const sty = [];
-  let r = 0, b = 0, it = 0, i = 0, g = 0;
+  let r = 0, b = 0, it = 0, i = 0, g = 0, mi = 0; const meta = {};
   while (i < src.length) {
     const two = src.substr(i, 2);
-    if (two === '[[') { r = 1; g = ++MK_G; i += 2; continue; }
+    if (two === '[[') { r = 1; g = ++MK_G; meta['r' + g] = ' data-mi="' + (mi++) + '"'; i += 2; continue; }
     if (two === ']]') { r = 0; i += 2; continue; }
     if (two === '**') { b ^= 1; i += 2; continue; }
     if (two === '__') { it ^= 1; i += 2; continue; }
@@ -688,8 +730,8 @@ function markHtml(str, phrases) {
   // Claudeが選んだ重要語句（本文はそのまま、表示のときだけ赤字にする）
   if (phrases && phrases.length && S.autoRed !== false) {
     const plain = chars.join(''); const idx = new Map(); let o = 0; chars.forEach((c, k) => { idx.set(o, k); o += c.length; });
-    phrases.forEach(ph => { if (!ph) return; let at = plain.indexOf(ph);
-      while (at >= 0) { const k0 = idx.get(at); if (k0 !== undefined) { const gg = 'a' + (++MK_G); const n = Array.from(ph).length;
+    phrases.forEach((ph, pi) => { if (!ph) return; let at = plain.indexOf(ph);
+      while (at >= 0) { const k0 = idx.get(at); if (k0 !== undefined) { const gg = 'a' + (++MK_G); meta[gg] = ' data-ph="' + pi + '"'; const n = Array.from(ph).length;
           for (let k = k0; k < k0 + n && k < chars.length; k++) { const [rg, bi] = sty[k].split('|'); if (!rg) sty[k] = gg + '|' + bi; } }
         at = plain.indexOf(ph, at + ph.length); } });
   }
@@ -697,7 +739,7 @@ function markHtml(str, phrases) {
   let out = '', cur = '';
   const open = st => { if (!st || st === '|') return ''; const [rg, bi] = st.split('|'); const cls = [];
     if (rg) cls.push('mk-r'); if (bi.includes('b')) cls.push('mk-b'); if (bi.includes('i')) cls.push('mk-i');
-    return '<span class="' + cls.join(' ') + '"' + (rg ? ' data-mk="' + rg + '" data-act="mk-peek"' : '') + '>'; };
+    return '<span class="' + cls.join(' ') + '"' + (rg ? ' data-mk="' + rg + '" data-act="mk-peek"' + (meta[rg] || '') : '') + '>'; };
   const close = () => { if (cur && cur !== '|') out += '</span>'; cur = ''; };
   chars.forEach((c, k) => {
     if (roles[k]) { close(); out += roleHtml(roles[k], ''); return; }
@@ -1053,7 +1095,13 @@ function viewList() {
         '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
         '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
         (t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
-        '<div class="tc-text' + (S.sheet ? ' sheet' : '') + '">' + markHtml(t.text, autoRed(t.id)) + '</div>' +
+        (() => { const ed = S.redEdit === t.id; const html = markHtml(t.text, autoRed(t.id));
+          return '<div class="redbar"><span class="note">赤字 ' + redCount(html) + 'か所</span>' +
+            (ed ? '<button class="btn primary small" type="button" data-act="red-add" data-id="' + t.id + '">選んだ部分を赤字に</button><button class="btn small" type="button" data-act="red-edit" data-id="' + t.id + '">完了</button><span class="note">赤字をタップすると外れます。本文を長押しで選んでから「選んだ部分を赤字に」。</span>'
+                : '<button class="btn small ghost" type="button" data-act="red-edit" data-id="' + t.id + '">赤字を直す</button>') +
+            '<button class="btn small ghost" type="button" data-act="pillar" data-id="' + t.id + '" aria-pressed="' + (S.pillar === t.id) + '">柱の暗記</button></div>' +
+            (S.pillar === t.id ? pillarHtml(t) : '') +
+            '<div' + (S.pillar === t.id ? ' hidden' : '') + ' class="tc-text' + (ed ? ' redit' : S.sheet ? ' sheet' : '') + '" data-id="' + t.id + '">' + html + '</div>'; })() +
         '<div class="tc-acts">' + MODES.map(m => '<button class="btn small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + m.k + '" data-lvl="' + (m.k === 'ana' ? (r.lvl || 2) : '') + '">' + m.t + '</button>').join('') +
         '<button class="btn small ghost" type="button" data-act="edit" data-id="' + t.id + '">編集</button></div></div>';
     }
@@ -1397,6 +1445,27 @@ document.addEventListener('click', async e => {
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
+  else if (act === 'mk-peek' && el.closest('.redit')) {
+    const id = el.closest('.redit').dataset.id; const th = S.theories[id];
+    if (el.dataset.ph !== undefined) { const l = redList(id); const ph = l[Number(el.dataset.ph)]; S.red.by[id] = l.filter((x, i) => i !== Number(el.dataset.ph)); saveRed(); toast('「' + ph + '」の赤字を外しました。'); }
+    else if (el.dataset.mi !== undefined && th) { let n = Number(el.dataset.mi), pos = -1, from = 0;
+      while (n-- >= 0) { pos = th.text.indexOf('[[', from); if (pos < 0) break; from = pos + 2; }
+      const end = pos >= 0 ? th.text.indexOf(']]', pos) : -1;
+      if (pos >= 0 && end > pos) { th.text = th.text.slice(0, pos) + th.text.slice(pos + 2, end) + th.text.slice(end + 2); th.updated = dstr(); saveTheory(id); } }
+    render();
+  }
+  else if (act === 'red-edit') { S.redEdit = S.redEdit === el.dataset.id ? null : el.dataset.id; LASTSEL = null; render(); }
+  else if (act === 'red-add') {
+    const id = el.dataset.id; const sel = window.getSelection(); let txt = sel && !sel.isCollapsed ? sel.toString() : (LASTSEL && LASTSEL.id === id ? LASTSEL.text : '');
+    txt = (txt || '').replace(/^\s+|\s+$/g, '');
+    if (!txt) { toast('先に本文の中を長押しして、赤字にしたい部分を選んでください。'); return; }
+    if (!stripMarks(S.theories[id].text).includes(txt)) { toast('選んだ部分を本文の中で見つけられませんでした。分数や改行をまたがないように選んでください。'); return; }
+    const l = redList(id); if (!l.includes(txt)) l.push(txt); saveRed(); LASTSEL = null; render();
+  }
+  else if (act === 'pillar') { S.pillar = S.pillar === el.dataset.id ? null : el.dataset.id; render(); }
+  else if (act === 'pl-check') plCheck(el.dataset.id, false);
+  else if (act === 'pl-show') plCheck(el.dataset.id, true);
+  else if (act === 'pl-reset') { document.querySelectorAll('.pillar[data-id="' + el.dataset.id + '"] .pl-in').forEach(x => { x.value = ''; }); document.querySelectorAll('.pillar[data-id="' + el.dataset.id + '"] .pl-res').forEach(x => { x.textContent = ''; x.className = 'pl-res'; }); }
   else if (act === 'mk-peek') { if (S.sheet) document.querySelectorAll('.sheet [data-mk="' + el.dataset.mk + '"]').forEach(x => x.classList.toggle('peek')); }
   else if (act === 'auto-red') { S.autoRed = S.autoRed === false; try { localStorage.setItem('riron-drill-autored', S.autoRed ? '' : 'off'); } catch (x) {} render(); }
   else if (act === 'sheet') { S.sheet = !S.sheet; try { localStorage.setItem('riron-drill-sheet', S.sheet ? '1' : ''); } catch (x) {} render(); }
