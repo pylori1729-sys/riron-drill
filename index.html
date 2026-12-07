@@ -321,6 +321,15 @@ details.fold:not([open]) { margin-bottom: 14px; }
 .pl-res.good { color: var(--ok); font-weight: 700; }
 .pl-res.low { color: var(--shu); }
 .pl-res.show { color: var(--ink); }
+/* manual */
+.manual { padding: 6px 14px; }
+.man-item { border-top: 1px solid var(--line); }
+.man-item:first-child { border-top: 0; }
+.man-item > summary { cursor: pointer; padding: 12px 2px; font-weight: 600; }
+.man-body { padding: 0 2px 12px; font-size: 14.5px; line-height: 1.8; }
+.man-body p { margin: 0 0 8px; }
+.maintabs button { white-space: nowrap; }
+@media (max-width: 400px) { .maintabs button { padding: 8px 10px; font-size: 14px; } }
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -376,6 +385,7 @@ html, body { overflow-x: hidden; }
     <nav class="maintabs" id="maintabs" aria-label="画面の切り替え">
       <button type="button" data-act="home" data-tab="home">ホーム</button>
       <button type="button" data-act="list" data-tab="list">理論一覧</button>
+      <button type="button" data-act="help" data-tab="help">使い方・設定</button>
     </nav>
   </header>
   <main id="view"><div class="loading">記録を読み込んでいます…</div></main>
@@ -926,6 +936,7 @@ function render() {
   if (r.view === 'edit') v.innerHTML = viewEdit(r.id);
   else if (r.view === 'practice' && S.theories[r.id]) { v.innerHTML = viewPractice(r); startPractice(r); }
   else if (r.view === 'list') v.innerHTML = viewList();
+  else if (r.view === 'help') v.innerHTML = viewHelp();
   else { S.route = { view: 'home' }; v.innerHTML = viewHome(); }
   $$('#maintabs button').forEach(b => { if (b.dataset.tab === S.route.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }
@@ -1028,8 +1039,15 @@ function viewHome() {
     '<div class="addtime"><span>計算問題など、このツール以外の勉強時間を追加：</span><input class="input" id="add-min" type="number" min="1" max="1440" placeholder="分" inputmode="numeric"><button class="btn small" type="button" data-act="add-min">今日に追加</button>' +
     '<span class="note">練習中の時間は自動で記録されます。下のバーの学習タイマーも使えます。</span></div></div></div></details>';
 
+  return h;
+}
+
+/* ---------- manual & settings (separate tab) ---------- */
+function viewHelp() {
+  const goal = Math.max(1, Number(S.settings.goal) || 3);
+  let h = '';
   // method
-  h += '<details class="section fold" data-fold="method"' + foldAttr('method') + '><summary class="section-head"><h2>進め方</h2></summary><div class="fold-body"><div class="card tips"><ol>' +
+  h += '<details class="section fold" data-fold="method" open><summary class="section-head"><h2>進め方</h2></summary><div class="fold-body"><div class="card tips"><ol>' +
     '<li><b>写経</b>：原文を見ながら一字一句入力。95%以上で次へ。慣れたら「原文を隠す」でチラ見しながら。</li>' +
     '<li><b>穴あき</b>：「ふつう」→「むずかしい」「文節ごと」と空欄を増やす。90%以上で次へ。</li>' +
     '<li><b>白紙</b>：タイトルだけで全文を入力。抜けた箇所が朱で出ます。</li>' +
@@ -1037,7 +1055,7 @@ function viewHome() {
     '<li>白紙・紙の点数で次の復習日が自動で決まります（1日→3日→7日→15日→1か月…）。</li></ol></div></div></details>';
 
   // settings
-  h += '<details class="section fold" id="settings"' + (S.openSettings ? ' open' : '') + '><summary class="section-head"><h2>設定とバックアップ</h2></summary><div class="fold-body"><div class="card settings-body">' +
+  h += '<details class="section fold" id="settings"' + (S.openSettings !== false ? ' open' : '') + '><summary class="section-head"><h2>設定とバックアップ</h2></summary><div class="fold-body"><div class="card settings-body">' +
     '<div class="field-row"><div class="field"><label for="set-goal">1日の目標回数</label><input class="input" id="set-goal" type="number" min="1" max="50" value="' + esc(goal) + '"></div>' +
     '<div class="field"><label for="set-exam">本試験の日</label><input class="input" id="set-exam" type="date" value="' + esc(S.settings.exam) + '"></div></div>' +
     '<div class="field"><span class="lbl">配色</span><div class="skins">' + SKINS.map(k => '<button class="skin" type="button" data-act="skin" data-skin="' + k.k + '" aria-pressed="' + ((S.settings.skin || 'auto') === k.k) + '"><i style="background:' + k.sw + '"></i>' + k.t + '</button>').join('') + '</div></div>' +
@@ -1048,6 +1066,18 @@ function viewHome() {
     '<div class="actions"><button class="btn small" type="button" data-act="export">バックアップを書き出す</button>' +
     '<label class="btn small" for="imp-file">バックアップを読み込む</label><input type="file" id="imp-file" accept="application/json,.json" hidden></div>' +
     '<div id="io-area"></div></div></div></details>';
+  // manual
+  const man = [
+    ['理論を登録する', '<p>右上の「＋ 理論を登録」から、番号・タイトル・分類・本文を入れます。Kindleでコピーできる量には上限があるので、コピーできないときは見ながら入力すること自体を最初の写経にしてください。登録画面で手入力した文字数と時間も今日の記録に入ります（貼り付けた分は数えません）。</p>'],
+    ['計算式を分数で書く', '<p>本文に <b>{分子/分母}</b> と書くと分数で表示されます。例：相続税額×{その者の課税価格/課税価格の合計額}。練習では波かっこは打たず、「その者の課税価格/課税価格の合計額」のように / で区切って入力します。</p>'],
+    ['赤字・太字・斜体', '<p>登録・編集画面で本文の一部を選び、上の「赤字」「太字」「斜体」ボタンを押すと、[[赤字]]・**太字**・__斜体__ の印が付きます。印は練習の採点や文字数では無視されます。</p><p>理論一覧で理論を開き「赤字を直す」を押すと、赤字をタップで外したり、長押しで選んだ部分を赤字にしたりできます。「Claudeの赤字」は、Claudeが重要だと判断した語句です（一覧のボタンでオン・オフ）。</p>'],
+    ['赤シート・本文の一括表示', '<p>理論一覧の「本文を全部開く」で全理論の本文を読めます。「赤シート オン」で赤字が隠れ、タップするとそこだけ表示されます。</p>'],
+    ['柱の暗記', '<p>理論一覧で理論を開き「柱の暗記」を押すと、本文の「1.」「2.」…の見出しを入力して答え合わせできます。その間は本文が隠れます。</p>'],
+    ['重要度・文字数', '<p>理論一覧で理論を開くと、重要度を A・B・C・なし から選べます。一覧の右側の「○○字」は本文の文字数（空白・改行・印を除く）です。絞り込みと並べ替えにも使えます。</p>'],
+    ['今日の記録・文字数', '<p>画面下のバーに今日の文字数（タイピング＋手書き）と学習時間が出ます。「文字数をコピー」でコピーでき、「直す」で手で修正できます。学習タイマーや、ホームの「日別の記録」から他の勉強時間も追加できます。</p>']
+  ];
+  h += '<details class="section fold" data-fold="manual" open><summary class="section-head"><h2>使い方</h2></summary><div class="fold-body"><div class="card manual">' +
+    man.map(([t, b]) => '<details class="man-item"><summary>' + t + '</summary><div class="man-body">' + b + '</div></details>').join('') + '</div></div></details>';
   return h;
 }
 
@@ -1077,7 +1107,7 @@ function viewList() {
     '<div class="readbar"><button class="btn small" type="button" data-act="open-all">' + (list.length && list.every(t => S.openRow && S.openRow[t.id]) ? '本文を全部閉じる' : '本文を全部開く') + '</button>' +
     '<button class="btn small' + (S.sheet ? ' primary' : '') + '" type="button" data-act="sheet" aria-pressed="' + !!S.sheet + '">赤シート ' + (S.sheet ? 'オン' : 'オフ') + '</button>' +
     (S.red && S.red.by && Object.keys(S.red.by).length ? '<button class="btn small" type="button" data-act="auto-red" aria-pressed="' + (S.autoRed !== false) + '">Claudeの赤字 ' + (S.autoRed !== false ? 'オン' : 'オフ') + '</button>' : '') +
-    '<span class="note">' + (S.sheet ? '隠れた赤字はタップすると表示されます' : '赤字は [[ ]] で囲むと付きます（編集画面のボタンで付けられます）') + '</span></div>' +
+    (S.sheet ? '<span class="note">隠れた赤字はタップすると表示されます</span>' : '') + '</div>' +
     '<div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・本文で探す" value="' + esc(S.q) + '">' +
     '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ'], ['impA', '重要度A'], ['impB', '重要度B'], ['impC', '重要度C'], ['impNone', '重要度なし']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['imp', '重要度順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順'], ['len', '文字数の多い順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
@@ -1147,10 +1177,8 @@ function viewEdit(id) {
     '<div class="field"><label for="f-text">本文 <span class="note num" id="f-count">' + len + '字</span></label>' +
     '<div class="fmtbar"><span class="note">選んだ部分を</span><button type="button" class="btn small fmt-r" data-act="fmt" data-v="r">赤字</button><button type="button" class="btn small" data-act="fmt" data-v="b"><b>太字</b></button><button type="button" class="btn small" data-act="fmt" data-v="i"><i>斜体</i></button><button type="button" class="btn small ghost" data-act="fmt" data-v="x">書式を外す</button></div>' +
     '<textarea class="input src" id="f-text" required placeholder="理論サブノートの本文を貼り付けるか、見ながら入力します。">' + esc(t.text) + '</textarea>' +
-    '<span class="note">計算式は <b>{分子/分母}</b> と書くと分数で表示されます。例：相続税額×{その者の課税価格/課税価格の合計額}。練習では波かっこは打たず、「その者の課税価格/課税価格の合計額」のように / で区切って入力します。</span>' +
     '<div class="card orig preview" id="f-preview"' + (/[{｛]/.test(t.text || '') || hasMarks(t.text) ? '' : ' hidden') + '>' + markHtml(t.text || '') + '</div>' +
-    '<span class="note">Kindleでコピーできる量には上限があります。コピーできないときは、この欄に見ながら入力すること自体を最初の写経にしてください。ここで入力した文字数と時間も今日の記録に入ります（貼り付けた分は数えません）。本文はこのツールの保存領域にだけ保存されます。</span>' +
-    '<span class="note">書式：本文の一部を選んで上のボタンを押すと、[[赤字]]・**太字**・__斜体__ の印が付きます（印は練習・文字数では無視されます）。</span></div>' +
+    '</div>' +
     '<div class="actions"><button class="btn primary" type="submit">保存する</button>' +
     '<button class="btn ghost" type="button" data-act="list">キャンセル</button>' +
     (id ? '<span style="flex:1"></span><button class="btn danger" type="button" data-act="del" data-id="' + id + '">この理論を削除</button>' : '') +
@@ -1454,6 +1482,7 @@ document.addEventListener('click', async e => {
   const act = el.dataset.act;
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
+  else if (act === 'help') { go({ view: 'help' }); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
   else if (act === 'mk-peek' && el.closest('.redit')) {
     const id = el.closest('.redit').dataset.id; const th = S.theories[id];
@@ -1493,7 +1522,7 @@ document.addEventListener('click', async e => {
   else if (act === 'edit-day-cancel') { S.editDay = null; render(); }
   else if (act === 'edit-today') { go({ view: 'home' }); S.editDay = dstr(); render(); const f = $('#day-form'); if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#de-c').focus(); } }
   else if (act === 'skin') { S.settings.skin = el.dataset.skin; applySkin(); saveSettings(); S.openSettings = true; render(); }
-  else if (act === 'open-skin') { if (S.route.view !== 'home') go({ view: 'home' }); S.openSettings = true; render(); const st = $('#settings'); if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  else if (act === 'open-skin') { if (S.route.view !== 'help') go({ view: 'help' }); S.openSettings = true; render(); const st = $('#settings'); if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (act === 'copy-today') { const d = dayGet(dstr()); copyText(String(d.c + d.w + liveChars()), '今日の文字数をコピーしました。'); }
   else if (act === 'copy-day') copyText(dayLine(el.dataset.d), 'コピーしました。');
   else if (act === 'copy-days') copyText(lastDays(14).map(dayLine).join('\n'), '14日分をコピーしました。');
@@ -1503,7 +1532,7 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'restart') { const r = { view: 'practice', id: P.id, mode: P.mode, lvl: P.lvl }; go(r); }
   else if (act === 'cat') { S.cat = el.dataset.cat; render(); }
-  else if (act === 'open-settings') { S.openSettings = true; render(); const s = $('#settings'); if (s) s.scrollIntoView({ behavior: 'smooth' }); setTimeout(() => { const x = $('#set-exam'); if (x) x.focus(); }, 300); }
+  else if (act === 'open-settings') { S.openSettings = true; if (S.route.view !== 'help') go({ view: 'help' }); else render(); const s = $('#settings'); if (s) s.scrollIntoView({ behavior: 'smooth' }); setTimeout(() => { const x = $('#set-exam'); if (x) x.focus(); }, 300); }
   else if (act === 'del') {
     if (!el.classList.contains('armed')) { el.classList.add('armed'); el.textContent = 'もう一度押すと削除します'; setTimeout(() => { if (el.isConnected) { el.classList.remove('armed'); el.textContent = 'この理論を削除'; } }, 4000); return; }
     const id = el.dataset.id; delete S.theories[id]; Store.del(id); toast('削除しました。'); go({ view: 'list' });
