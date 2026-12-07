@@ -1036,30 +1036,39 @@ function viewHome() {
   let h = '';
   if (S.note) h += '<div class="banner" style="margin-bottom:16px">' + esc(S.note) + '</div>';
 
+  const p = planData();
+  const dayC = (td.c || 0) + (td.w || 0);
+  const cPct = Math.min(100, Math.round(dayC / HEAT_GOAL * 100));
+  const nPct = Math.min(100, Math.round(p.n / p.total * 100));
+  const dn = p.items.filter(x => readTodayN(x.t.id)).length;
+  // 写経フェーズ
+  h += '<details class="section fold" data-fold="phase"' + foldAttr('phase') + '><summary class="section-head"><h2>写経フェーズ</h2></summary><div class="fold-body"><div class="card"><div class="band">' +
+    '<div class="stat"><span class="eyebrow">写経の進み</span><span class="big num">' + p.n + '<small>/ ' + p.total + ' 題</small></span>' +
+      '<div class="bar' + (p.n >= p.total ? ' done' : '') + '"><i style="width:' + nPct + '%"></i></div><span class="note num">残り約 ' + p.remainC.toLocaleString() + '字</span></div>' +
+    '<div class="stat"><span class="eyebrow">今日の文字数</span><span class="big num">' + dayC.toLocaleString() + '<small>/ 3,000 字</small></span>' +
+      '<div class="bar' + (dayC >= HEAT_GOAL ? ' done' : '') + '"><i style="width:' + cPct + '%"></i></div><span class="note num">' + (dayC >= HEAT_GOAL ? '今日の目標は達成です' : 'あと ' + (HEAT_GOAL - dayC).toLocaleString() + '字') + '</span></div>' +
+    '<div class="stat"><span class="eyebrow">今日の写経</span><span class="big num">' + p.newToday + '<small>/ 2 題</small></span><span class="note">' + (p.newToday >= 2 ? '今日の分は達成です' : 'あと ' + (2 - p.newToday) + '題') + '</span></div>' +
+    '<div class="stat"><span class="eyebrow">写経の終了見込み</span>' + (p.remainC <= 0 ? '<span class="big">完了</span>' : p.finPace ? '<span class="big num">' + jpDate(p.finPace) + '</span><span class="note num">今のペース ' + p.pace.toLocaleString() + '字/日</span>' : '<span class="note">記録がたまると表示します</span>') +
+      (exam !== null && exam >= 0 ? '<span class="note num">本試験まで ' + exam + '日</span>' : '') + '</div>' +
+    '</div></div></div></details>';
+
+  // 本日の学習
+  h += '<details class="section fold" data-fold="todaysum"' + foldAttr('todaysum') + '><summary class="section-head"><h2>本日の学習</h2><button class="btn small" type="button" data-act="today">開く</button></summary><div class="fold-body"><div class="card rows">' +
+    '<div class="row"><div class="row-main"><div class="row-meta"><span>読み返し ' + dn + ' / ' + p.items.length + '題</span><span>復習 ' + due.length + '題</span><span class="num">今日読んだ ' + (td.r || 0).toLocaleString() + '字・' + (td.rn || 0) + '回</span></div></div></div>' +
+    p.items.filter(x => !readTodayN(x.t.id)).slice(0, 3).map(x => '<div class="row plan-row"><div class="row-main"><button class="linkbtn row-title" type="button" data-act="plan-open" data-id="' + x.t.id + '">' + (x.t.no ? '<span class="no">' + esc(x.t.no) + '</span>' : '') + esc(x.t.title) + '</button><div class="row-meta"><span class="plan-kind">' + x.kind + '</span><span>' + esc(x.why) + '</span></div></div><div class="row-act">' + readBtns(x.t.id) + '</div></div>').join('') +
+    '</div></div></details>';
+
+  // 学習の記録
   h += '<details class="section fold" data-fold="stats"' + foldAttr('stats') + '><summary class="section-head"><h2>学習の記録</h2></summary><div class="fold-body"><div class="card"><div class="band">' +
     '<div class="stat"><span class="eyebrow">連続学習</span><span class="big num">' + st.cur + '<small>日</small></span><span class="note">最長 ' + st.best + '日</span></div>' +
-    '<div class="stat"><span class="eyebrow">今日の練習</span><span class="big num">' + td.n + '<small>/ ' + goal + ' 回</small></span>' +
-      '<div class="bar' + (td.n >= goal ? ' done' : '') + '"><i style="width:' + pct + '%"></i></div>' +
-      '<span class="note">' + (td.n >= goal ? '今日の目標は達成です' : 'あと ' + (goal - td.n) + ' 回で目標達成') + '</span></div>' +
-    '<div class="stat"><span class="eyebrow">これまで</span><span class="big num">' + tn + '<small>回</small></span><span class="note num">' + tc.toLocaleString() + '字・' + fmtHM(ts) + '</span></div>' +
+    '<div class="stat"><span class="eyebrow">これまでの文字数</span><span class="big num">' + tc.toLocaleString() + '<small>字</small></span><span class="note num">学習時間 ' + fmtHM(ts) + '</span></div>' +
+    '<div class="stat"><span class="eyebrow">直近7日の文字数</span><span class="big num">' + lastDays(7).reduce((m, d) => { const x = dayGet(d); return m + x.c + x.w; }, 0).toLocaleString() + '<small>字</small></span><span class="note num">読んだ ' + lastDays(7).reduce((m, d) => m + dayGet(d).r, 0).toLocaleString() + '字</span></div>' +
     '<div class="stat"><span class="eyebrow">本試験まで</span>' + (exam !== null && exam >= 0
       ? '<span class="big num">' + exam + '<small>日</small></span><span class="note">' + esc(S.settings.exam.replace(/-/g, '/')) + '</span>'
       : '<span class="note">試験日を設定すると残り日数を表示します</span><button class="linkbtn" data-act="open-settings" type="button">試験日を設定</button>') + '</div>' +
     '</div><div class="heat-wrap"><div class="section-head"><span class="eyebrow">練習した日（' + (heatStart() === HEAT_FIRST ? jpDate(HEAT_FIRST) + 'から10週間' : '直近10週間') + '）</span>' +
       '<span class="legend">0字<i style="background:var(--heat0)"></i><i style="background:var(--heat1)" title="1〜999字"></i><i style="background:var(--heat2)" title="1,000〜1,999字"></i><i style="background:var(--heat3)" title="2,000〜2,999字"></i><i style="background:var(--heat4)" title="3,000字以上"></i>3,000字</span></div>' +
       '<div class="heat-scroll"><div class="heat">' + heatHtml() + '</div></div></div></div></div></details>';
-
-  // today summary (details live in the 本日の学習 tab)
-  { const p = planData(); const dn = p.items.filter(x => readTodayN(x.t.id)).length;
-    h += '<div class="section"><div class="card rows"><div class="row"><div class="row-main"><div class="row-title">本日の学習</div><div class="row-meta"><span>復習 ' + due.length + '題</span><span>読み返し ' + dn + ' / ' + p.items.length + '題</span><span class="num">今日読んだ ' + (td.r || 0).toLocaleString() + '字</span></div></div>' +
-      '<div class="row-act"><button class="btn primary small" type="button" data-act="today">開く</button></div></div></div></div>'; }
-
-  // library summary (the full list lives in the 理論一覧 tab)
-  h += '<details class="section fold" data-fold="library"' + foldAttr('library') + '><summary class="section-head"><h2>登録した理論 <span class="note num">' + realCount + '題</span></h2><button class="btn small" type="button" data-act="list">理論一覧を開く</button></summary><div class="fold-body">' +
-    '<div class="card rows">' + (realCount
-      ? '<div class="row"><div class="row-main"><div class="row-meta num">習熟度別：' + lvCount.map((c, i) => i + '段階 ' + c + '題').join('・') + '</div></div></div>'
-      : '<div class="empty">まだ理論が登録されていません。サブノートの理論を一題ずつ登録しましょう。<button class="btn primary" data-act="new" type="button">＋ 理論を登録</button></div>') +
-    '</div></div></details>';
 
   // daily record
   h += '<details class="section fold" data-fold="daily"' + foldAttr('daily') + '><summary class="section-head"><h2>日別の記録</h2><button class="btn small" type="button" data-act="copy-days">14日分をコピー</button></summary><div class="fold-body"><div class="card">' +
