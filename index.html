@@ -330,6 +330,8 @@ details.fold:not([open]) { margin-bottom: 14px; }
 .man-body p { margin: 0 0 8px; }
 .maintabs button { white-space: nowrap; }
 @media (max-width: 400px) { .maintabs button { padding: 8px 10px; font-size: 14px; } }
+.sumbox { padding: 12px 14px; display: grid; gap: 10px; }
+.sum-text { font-family: var(--font-text); font-size: 15px; line-height: 1.9; }
 /* always-on counter bar */
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--sheet); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -731,6 +733,18 @@ function applyFixes(docs) {
   Store.del('fixes');
   if (n) S.note = (S.note ? S.note + ' ' : '') + '本文の誤字を ' + n + ' か所直しました（' + changed.size + '題）。';
 }
+// Claude要約（id=summaries: {by:{理論id: 本文}}）と、Claudeへの依頼（id=requests: {items:[{id,kind,at}]}）
+function reqOf(id, kind) { return ((S.req && S.req.items) || []).some(x => x.id === id && x.kind === kind); }
+function reqBtn(id, kind, label) {
+  return reqOf(id, kind) ? '<span class="chip">依頼済み（1日3回、7時台・13時台・21時台に反映）</span>'
+    : '<button class="btn small" type="button" data-act="req" data-id="' + id + '" data-kind="' + kind + '">' + label + '</button>';
+}
+function sumHtml(t) {
+  const sm = S.sum && S.sum.by && S.sum.by[t.id];
+  return '<div class="card sumbox"><div class="pillar-head"><b>Claude要約</b><span class="note">この理論が何を定めているかのまとめです。</span></div>' +
+    (sm ? '<div class="sum-text">' + esc(sm).replace(/\n/g, '<br>') + '</div>' : '<span class="note">まだ要約がありません。</span>') +
+    '<div class="actions">' + reqBtn(t.id, 'summary', sm ? '要約を作り直してもらう' : 'Claudeに要約を依頼') + reqBtn(t.id, 'red', 'Claudeに赤字を依頼') + '</div></div>';
+}
 function autoRed(id) { return (S.red && S.red.by && S.red.by[id]) || null; }
 function stripMarks(str) { return String(str || '').replace(MARK_RE, ''); }
 function hasMarks(str) { return /\[\[|\]\]|\*\*|__/.test(str || ''); }
@@ -1072,6 +1086,7 @@ function viewHelp() {
     ['計算式を分数で書く', '<p>本文に <b>{分子/分母}</b> と書くと分数で表示されます。例：相続税額×{その者の課税価格/課税価格の合計額}。練習では波かっこは打たず、「その者の課税価格/課税価格の合計額」のように / で区切って入力します。</p>'],
     ['赤字・太字・斜体', '<p>登録・編集画面で本文の一部を選び、上の「赤字」「太字」「斜体」ボタンを押すと、[[赤字]]・**太字**・__斜体__ の印が付きます。印は練習の採点や文字数では無視されます。</p><p>理論一覧で理論を開き「赤字を直す」を押すと、赤字をタップで外したり、長押しで選んだ部分を赤字にしたりできます。「Claudeの赤字」は、Claudeが重要だと判断した語句です（一覧のボタンでオン・オフ）。</p>'],
     ['赤シート・本文の一括表示', '<p>理論一覧の「本文を全部開く」で全理論の本文を読めます。「赤シート オン」で赤字が隠れ、タップするとそこだけ表示されます。</p>'],
+    ['Claude要約・Claudeへの依頼', '<p>理論一覧で理論を開き「Claude要約」を押すと、その理論が何を定めているかの要約が出ます。新しく登録した理論は「Claudeに要約を依頼」「Claudeに赤字を依頼」を押すと、1日3回（7時台・13時台・21時台）の確認でClaudeが作って反映します。急ぐときはチャットで頼んでください。</p>'],
     ['柱の暗記', '<p>理論一覧で理論を開き「柱の暗記」を押すと、本文の「1.」「2.」…の見出しを入力して答え合わせできます。その間は本文が隠れます。</p>'],
     ['重要度・文字数', '<p>理論一覧で理論を開くと、重要度を A・B・C・なし から選べます。一覧の右側の「○○字」は本文の文字数（空白・改行・印を除く）です。絞り込みと並べ替えにも使えます。</p>'],
     ['今日の記録・文字数', '<p>画面下のバーに今日の文字数（タイピング＋手書き）と学習時間が出ます。「文字数をコピー」でコピーでき、「直す」で手で修正できます。学習タイマーや、ホームの「日別の記録」から他の勉強時間も追加できます。</p>']
@@ -1139,7 +1154,9 @@ function viewList() {
           return '<div class="redbar"><span class="note">赤字 ' + redCount(html) + 'か所</span>' +
             (ed ? '<button class="btn primary small" type="button" data-act="red-add" data-id="' + t.id + '">選んだ部分を赤字に</button><button class="btn small" type="button" data-act="red-edit" data-id="' + t.id + '">完了</button><span class="note">赤字をタップすると外れます。本文を長押しで選んでから「選んだ部分を赤字に」。</span>'
                 : '<button class="btn small ghost" type="button" data-act="red-edit" data-id="' + t.id + '">赤字を直す</button>') +
-            '<button class="btn small ghost" type="button" data-act="pillar" data-id="' + t.id + '" aria-pressed="' + (S.pillar === t.id) + '">柱の暗記</button></div>' +
+            '<button class="btn small ghost" type="button" data-act="pillar" data-id="' + t.id + '" aria-pressed="' + (S.pillar === t.id) + '">柱の暗記</button>' +
+            '<button class="btn small ghost" type="button" data-act="sum" data-id="' + t.id + '" aria-pressed="' + (S.sumOpen === t.id) + '">Claude要約</button></div>' +
+            (S.sumOpen === t.id ? sumHtml(t) : '') +
             (S.pillar === t.id ? pillarHtml(t) : '') +
             '<div' + (S.pillar === t.id ? ' hidden' : '') + ' class="tc-text' + (ed ? ' redit' : S.sheet ? ' sheet' : '') + '" data-id="' + t.id + '">' + html + '</div>'; })() +
         '<div class="tc-acts">' + MODES.map(m => '<button class="btn small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + m.k + '" data-lvl="' + (m.k === 'ana' ? (r.lvl || 2) : '') + '">' + m.t + '</button>').join('') +
@@ -1501,6 +1518,8 @@ document.addEventListener('click', async e => {
     if (!stripMarks(S.theories[id].text).includes(txt)) { toast('選んだ部分を本文の中で見つけられませんでした。分数や改行をまたがないように選んでください。'); return; }
     const l = redList(id); if (!l.includes(txt)) l.push(txt); saveRed(); LASTSEL = null; render();
   }
+  else if (act === 'sum') { S.sumOpen = S.sumOpen === el.dataset.id ? null : el.dataset.id; render(); }
+  else if (act === 'req') { S.req = S.req || { items: [] }; S.req.items = (S.req.items || []).concat([{ id: el.dataset.id, kind: el.dataset.kind, at: new Date().toISOString() }]); Store.put('requests', S.req); toast('Claudeに依頼しました。次の確認時（7時台・13時台・21時台）に反映されます。', 4000); render(); }
   else if (act === 'pillar') { S.pillar = S.pillar === el.dataset.id ? null : el.dataset.id; render(); }
   else if (act === 'pl-check') plCheck(el.dataset.id, false);
   else if (act === 'pl-show') plCheck(el.dataset.id, true);
@@ -1678,6 +1697,8 @@ async function bootInner() {
     if (id === 'settings') Object.assign(S.settings, d);
     else if (id === 'log') S.log = { days: Object.assign({}, d.days || {}), timer: d.timer || null };
     else if (id === 'redmarks') S.red = d;
+    else if (id === 'summaries') S.sum = d;
+    else if (id === 'requests') S.req = d;
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
   S.note = note;
@@ -1745,6 +1766,8 @@ document.addEventListener('visibilitychange', async () => {
     if (id === 'settings') Object.assign(S.settings, d);
     else if (id === 'log') S.log = { days: Object.assign({}, d.days || {}), timer: d.timer || null };
     else if (id === 'redmarks') S.red = d;
+    else if (id === 'summaries') S.sum = d;
+    else if (id === 'requests') S.req = d;
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
   applyFixes(docs);
