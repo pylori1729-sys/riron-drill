@@ -1175,9 +1175,9 @@ function viewEdit(id) {
     '<div class="field"><label for="f-cat">分類</label><input class="input" id="f-cat" list="cat-list" value="' + esc(t.cat) + '" placeholder="例：総則・納税義務者">' +
     '<datalist id="cat-list">' + CATS.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></div>' +
     '<div class="field"><label for="f-text">本文 <span class="note num" id="f-count">' + len + '字</span></label>' +
-    '<div class="fmtbar"><span class="note">選んだ部分を</span><button type="button" class="btn small fmt-r" data-act="fmt" data-v="r">赤字</button><button type="button" class="btn small" data-act="fmt" data-v="b"><b>太字</b></button><button type="button" class="btn small" data-act="fmt" data-v="i"><i>斜体</i></button><button type="button" class="btn small ghost" data-act="fmt" data-v="x">書式を外す</button></div>' +
+    '<div class="fmtbar"><span class="note">選んだ部分を</span><button type="button" class="btn small fmt-r" data-act="fmt" data-v="r">赤字</button><button type="button" class="btn small" data-act="fmt" data-v="b"><b>太字</b></button><button type="button" class="btn small" data-act="fmt" data-v="i"><i>斜体</i></button><button type="button" class="btn small ghost" data-act="fmt" data-v="x">書式を外す</button><button type="button" class="btn small" data-act="pv-toggle" id="pv-btn" aria-pressed="false">プレビュー</button></div>' +
     '<textarea class="input src" id="f-text" required placeholder="理論サブノートの本文を貼り付けるか、見ながら入力します。">' + esc(t.text) + '</textarea>' +
-    '<div class="card orig preview" id="f-preview"' + (/[{｛]/.test(t.text || '') || hasMarks(t.text) ? '' : ' hidden') + '>' + markHtml(t.text || '') + '</div>' +
+    '<div class="card orig preview" id="f-preview" hidden></div>' +
     '</div>' +
     '<div class="actions"><button class="btn primary" type="submit">保存する</button>' +
     '<button class="btn ghost" type="button" data-act="list">キャンセル</button>' +
@@ -1509,6 +1509,7 @@ document.addEventListener('click', async e => {
   else if (act === 'auto-red') { S.autoRed = S.autoRed === false; try { localStorage.setItem('riron-drill-autored', S.autoRed ? '' : 'off'); } catch (x) {} render(); }
   else if (act === 'sheet') { S.sheet = !S.sheet; try { localStorage.setItem('riron-drill-sheet', S.sheet ? '1' : ''); } catch (x) {} render(); }
   else if (act === 'open-all') { S.openRow = S.openRow || {}; const rows = Array.from(document.querySelectorAll('[data-act="toggle-row"]')).map(b => b.dataset.id); const allOpen = rows.every(id => S.openRow[id]); rows.forEach(id => { S.openRow[id] = !allOpen; }); render(); }
+  else if (act === 'pv-toggle') { const pv = $('#f-preview'); pv.hidden = !pv.hidden; el.setAttribute('aria-pressed', String(!pv.hidden)); el.textContent = pv.hidden ? 'プレビュー' : 'プレビューを閉じる'; if (!pv.hidden) pv.innerHTML = markHtml($('#f-text').value); }
   else if (act === 'fmt') { fmtWrap(el.dataset.v); }
   else if (act === 'set-imp') { const th = S.theories[el.dataset.id]; if (th) { if (el.dataset.v) th.imp = el.dataset.v; else delete th.imp; saveTheory(el.dataset.id); render(); } }
   else if (act === 'toggle-row') { S.openRow = S.openRow || {}; S.openRow[el.dataset.id] = !S.openRow[el.dataset.id]; render(); }
@@ -1604,7 +1605,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'lib-q') { if (e.isComposing) return; S.q = t.value; const pos = t.selectionStart; render(); const n = $('#lib-q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) {} } return; }
   if (t.id === 'f-text' && E && !E.start) E.start = Date.now();
-  if (t.id === 'f-text') { $('#f-count').textContent = Array.from(t.value).length + '字'; const pv = $('#f-preview'); pv.hidden = !/[{｛]/.test(t.value) && !hasMarks(t.value); if (!pv.hidden) pv.innerHTML = markHtml(t.value); return; }
+  if (t.id === 'f-text') { $('#f-count').textContent = Array.from(t.value).length + '字'; const pv = $('#f-preview'); if (!pv.hidden) pv.innerHTML = markHtml(t.value); return; }
   if (!P) return;
   if (t.id === 'inp') {
     ensureStarted();
