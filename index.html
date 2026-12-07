@@ -711,6 +711,16 @@ document.addEventListener('selectionchange', () => {
 function redList(id) { S.red = S.red || { v: 1, by: {} }; S.red.by = S.red.by || {}; return (S.red.by[id] = S.red.by[id] || []); }
 function saveRed() { S.red.updated = dstr(); Store.put('redmarks', S.red); }
 function redCount(html) { return new Set((html.match(/data-mk="[^"]+"/g) || [])).size; }
+// Claudeが置いた「本文の修正」（id=fixes: {items:[{id,from,to}]}）を当てて保存し、使い終わったら消す
+function applyFixes(docs) {
+  const f = docs && docs.fixes; if (!f || !Array.isArray(f.items)) return;
+  const changed = new Set(); let n = 0;
+  f.items.forEach(x => { const t = S.theories[x.id]; if (!t || !x.from || typeof x.to !== 'string') return;
+    if (t.text.includes(x.from)) { t.text = t.text.split(x.from).join(x.to); t.updated = dstr(); changed.add(x.id); n++; } });
+  changed.forEach(id => saveTheory(id));
+  Store.del('fixes');
+  if (n) S.note = (S.note ? S.note + ' ' : '') + '本文の誤字を ' + n + ' か所直しました（' + changed.size + '題）。';
+}
 function autoRed(id) { return (S.red && S.red.by && S.red.by[id]) || null; }
 function stripMarks(str) { return String(str || '').replace(MARK_RE, ''); }
 function hasMarks(str) { return /\[\[|\]\]|\*\*|__/.test(str || ''); }
@@ -1640,7 +1650,8 @@ async function bootInner() {
     else if (id === 'redmarks') S.red = d;
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
-  S.note = note; S.ready = true;
+  S.note = note;
+  applyFixes(docs); S.ready = true;
   if (!S.settings.seeded) {
     S.settings.seeded = true;
     if (!Object.keys(S.theories).length) { const id = 't_sample'; S.theories[id] = mkTheory(SAMPLE); saveTheory(id); }
@@ -1706,6 +1717,7 @@ document.addEventListener('visibilitychange', async () => {
     else if (id === 'redmarks') S.red = d;
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
+  applyFixes(docs);
   applySkin(); render(); updateDock();
 });
 })();
