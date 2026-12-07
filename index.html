@@ -192,6 +192,9 @@ textarea.answer.tall { min-height: 320px; }
 .kbd { font-size: 11.5px; color: var(--muted); }
 
 /* blanks */
+.hole { background: var(--ai-soft); color: transparent; border-bottom: 2px solid var(--ai); border-radius: 4px 4px 0 0; cursor: pointer; padding: 0 2px; }
+.hole * { color: transparent !important; }
+.hole.show, .hole.show * { color: var(--ai) !important; }
 .orig input.blank { font-family: var(--font-text); font-size: 16px; border: 0; border-bottom: 2px solid var(--ai); background: var(--ai-soft); border-radius: 4px 4px 0 0; padding: 0 4px; margin: 0 2px; max-width: 100%; line-height: 1.6; }
 .orig input.blank:focus { outline: 2px solid var(--ai); outline-offset: 1px; }
 .orig input.blank.ok { background: var(--ok-soft); border-bottom-color: var(--ok); color: var(--ok); }
@@ -579,7 +582,7 @@ let E = null; // registration screen state
 
 const MODES = [
   { k: 'shakyo', t: '写経', d: '見ながら入力' },
-  { k: 'ana', t: '穴あき', d: '空欄を埋める' },
+  { k: 'ana', t: '穴あき', d: '隠して読む' },
   { k: 'hakushi', t: '白紙', d: '何も見ずに入力' },
   { k: 'kami', t: '紙に書く', d: '手書き＋自己採点' }
 ];
@@ -587,8 +590,6 @@ const ANA = { 1: 'やさしい', 2: 'ふつう', 3: 'むずかしい', 4: '文�
 const KEYNAME = { shakyo: '写経', ana1: '穴あき やさしい', ana2: '穴あき ふつう', ana3: '穴あき むずかしい', ana4: '穴あき 文節', hakushi: '白紙', kami: '紙に書く' };
 const STEPS = [
   { keys: ['shakyo'], t: '写経', need: 95 },
-  { keys: ['ana2', 'ana3', 'ana4'], t: '穴あき（ふつう）', need: 90 },
-  { keys: ['ana3', 'ana4'], t: '穴あき（むずかしい／文節）', need: 90 },
   { keys: ['hakushi'], t: '白紙', need: 90 },
   { keys: ['kami'], t: '紙に書く', need: 90 }
 ];
@@ -604,7 +605,7 @@ function level(th) {
 }
 function recMode(th) {
   const lv = level(th);
-  return [{ mode: 'shakyo' }, { mode: 'ana', lvl: 2 }, { mode: 'ana', lvl: 4 }, { mode: 'hakushi' }, { mode: 'kami' }, { mode: 'hakushi' }][lv];
+  return [{ mode: 'shakyo' }, { mode: 'hakushi' }, { mode: 'kami' }, { mode: 'hakushi' }][lv];
 }
 function recLabel(r) { return r.mode === 'ana' ? '穴あき（' + ANA[r.lvl] + '）' : MODES.find(m => m.k === r.mode).t; }
 function nextStepText(th) {
@@ -1091,7 +1092,7 @@ function viewHelp() {
   // method
   h += '<details class="section fold" data-fold="method" open><summary class="section-head"><h2>進め方</h2></summary><div class="fold-body"><div class="card tips"><ol>' +
     '<li><b>写経</b>：原文を見ながら一字一句入力。95%以上で次へ。慣れたら「原文を隠す」でチラ見しながら。</li>' +
-    '<li><b>穴あき</b>：「ふつう」→「むずかしい」「文節ごと」と空欄を増やす。90%以上で次へ。</li>' +
+    '<li><b>穴あき</b>：読む用。空欄をタップで表示しながら黙読・音読し、「黙読した」「音読した」で記録します。</li>' +
     '<li><b>白紙</b>：タイトルだけで全文を入力。抜けた箇所が朱で出ます。</li>' +
     '<li><b>紙に書く</b>：本試験と同じく手で書き、一文ずつ ○△× で自己採点。</li>' +
     '<li>白紙・紙の点数で次の復習日が自動で決まります（1日→3日→7日→15日→1か月…）。</li></ol></div></div></details>';
@@ -1252,9 +1253,19 @@ const GOAL_DEFS = [
   ['shakyo', '写経', 2], ['mokudoku', '黙読', 15], ['ondoku', '音読', 5], ['hakushi', '白紙タイピング', 5], ['kami', '紙に手書き', 2]
 ];
 function goalBase() { const p = planData(); return Math.max(1, p.chars + p.remainC); }
+const LAP_DEF = {
+  A: { shakyo: 2, mokudoku: 20, ondoku: 8, hakushi: 8, kami: 3 },
+  B: { shakyo: 2, mokudoku: 15, ondoku: 5, hakushi: 5, kami: 2 },
+  C: { shakyo: 1, mokudoku: 10, ondoku: 3, hakushi: 2, kami: 0 },
+  N: { shakyo: 2, mokudoku: 15, ondoku: 5, hakushi: 5, kami: 2 }
+};
+const IMP_LABEL = { A: 'A', B: 'B', C: 'C', N: 'なし・未登録' };
+function lapsOf(imp) { const L = S.settings.laps || {}; const k = imp && LAP_DEF[imp] ? imp : 'N'; return Object.assign({}, LAP_DEF[k], L[k] || {}); }
 function goalVals() {
-  const g = S.settings.goals || {}; const base = goalBase(); const out = {};
-  GOAL_DEFS.forEach(([k, , laps]) => { out[k] = g[k] != null ? g[k] : Math.round(base * laps / 10000) * 10000; });
+  const out = { shakyo: 0, mokudoku: 0, ondoku: 0, hakushi: 0, kami: 0 };
+  const p = planData(); const real = sortedTheories().filter(t => !t.sample);
+  real.forEach(t => { const L = lapsOf(t.imp); const n = textLen(t); Object.keys(out).forEach(k => { out[k] += n * (L[k] || 0); }); });
+  const LN = lapsOf('N'); Object.keys(out).forEach(k => { out[k] += p.remainC * (LN[k] || 0); });
   return out;
 }
 function goalDone() {
@@ -1269,8 +1280,14 @@ function goalDone() {
 function goalsHtml() {
   const today = dstr(); const g = goalVals(); const d = goalDone(); const base = goalBase();
   const left = S.settings.exam ? daysBetween(today, S.settings.exam) : null;
-  let h = '<details class="section fold" data-fold="goals"' + foldAttr('goals') + '><summary class="section-head"><h2>本試験までの目標</h2><button class="btn small" type="button" data-act="edit-goals">' + (S.editGoals ? '完了' : '目標を変える') + '</button></summary><div class="fold-body"><div class="card rows">';
-  if (!S.settings.goalsSet) h += '<div class="row"><div class="row-main"><div class="row-meta">仮の目標です（理論全体 約' + base.toLocaleString() + '字 × 周回数）。「目標を変える」で自分の数字にできます。</div></div></div>';
+  let h = '<details class="section fold" data-fold="goals"' + foldAttr('goals') + '><summary class="section-head"><h2>本試験までの目標</h2><button class="btn small" type="button" data-act="edit-goals">' + (S.editGoals ? '完了' : '周回数を変える') + '</button></summary><div class="fold-body"><div class="card rows">';
+  { const real = sortedTheories().filter(t => !t.sample); const cnt = { A: 0, B: 0, C: 0, N: 0 }; real.forEach(t => { cnt[t.imp && cnt[t.imp] != null ? t.imp : 'N']++; });
+    h += '<div class="row"><div class="row-main"><div class="row-meta">目標字数＝各理論の字数×重要度ごとの周回数（未登録の理論は「なし」で見込み）。重要度 A ' + cnt.A + '題・B ' + cnt.B + '題・C ' + cnt.C + '題・なし ' + cnt.N + '題</div></div></div>';
+    if (S.editGoals) {
+      h += '<div class="row"><div class="row-main"><div class="table-scroll"><table class="daytable"><thead><tr><th>重要度</th>' + GOAL_DEFS.map(([, l]) => '<th>' + l.replace('タイピング', '').replace('に手書き', '') + '</th>').join('') + '</tr></thead><tbody>' +
+        ['A', 'B', 'C', 'N'].map(im => { const L = lapsOf(im); return '<tr><td>' + IMP_LABEL[im] + '</td>' + GOAL_DEFS.map(([k]) => '<td><input class="input num" style="width:3.6em;padding:4px" id="lap-' + im + '-' + k + '" type="number" min="0" max="99" inputmode="numeric" value="' + L[k] + '"></td>').join('') + '</tr>'; }).join('') +
+        '</tbody></table></div><span class="note">数字は周回数（回）。0にするとその重要度ではその練習をしません。</span></div></div>';
+    } }
   if (left === null || left < 0) h += '<div class="row"><div class="row-main"><div class="row-meta"><span>試験日を設定すると、1日あたりに必要な字数を出します。</span><button class="linkbtn" data-act="open-settings" type="button">試験日を設定</button></div></div></div>';
   GOAL_DEFS.forEach(([k, label]) => {
     const goal = g[k] || 0, done = d[k] || 0; const pct = goal ? Math.min(100, Math.round(done / goal * 100)) : 0;
@@ -1278,7 +1295,6 @@ function goalsHtml() {
     h += '<div class="row"><div class="row-main"><div class="row-title">' + label + ' <span class="note num">' + done.toLocaleString() + ' / ' + goal.toLocaleString() + '字（' + pct + '%）</span></div>' +
       '<div class="bar' + (goal && done >= goal ? ' done' : '') + '"><i style="width:' + pct + '%"></i></div>' +
       '<div class="row-meta num"><span>約' + (done / base).toFixed(1) + '周 / 目標 約' + (goal / base).toFixed(1) + '周</span>' + (left > 0 ? '<span>' + (goal > done ? '1日あたり ' + per.toLocaleString() + '字' : '達成') + '</span>' : '') + '</div>' +
-      (S.editGoals ? '<label class="note">目標 <input class="input plan-total num" style="width:8em" id="goal-' + k + '" type="number" min="0" step="10000" inputmode="numeric" value="' + goal + '"> 字</label>' : '') +
       '</div></div>';
   });
   h += '</div><span class="note">写経＝写経モードと登録画面の入力、白紙＝白紙モードの入力、紙＝手書きの字数、黙読・音読＝「黙読した」「音読した」で記録した本文の字数。</span></div></details>';
@@ -1297,7 +1313,7 @@ function viewList() {
   const st = S.lst || 'all';
   if (st === 'due') list = list.filter(t => t.srs && t.srs.due && t.srs.due <= today);
   if (st === 'new') list = list.filter(t => !t.hist.length);
-  if (st === 'weak') list = list.filter(t => level(t) < 4);
+  if (st === 'weak') list = list.filter(t => level(t) < 2);
   if (/^imp[ABC]$/.test(st)) list = list.filter(t => t.imp === st.slice(3));
   if (st === 'impNone') list = list.filter(t => !t.imp);
   const sort = S.lsort || 'no';
@@ -1332,14 +1348,14 @@ function viewList() {
       '<span class="lrow-side"><span class="lrow-len num">' + textLen(t).toLocaleString() + '字</span>' + dotsHtml(t) +
       '<button class="btn primary small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + r.mode + '" data-lvl="' + (r.lvl || '') + '">' + esc(recLabel(r)) + '</button></span></div>';
     if (open) {
-      const bs = [['写経', bestOf(t, ['shakyo'])], ['穴あき', bestOf(t, ['ana1', 'ana2', 'ana3', 'ana4'])], ['白紙', bestOf(t, ['hakushi'])], ['紙', bestOf(t, ['kami'])]];
+      const bs = [['写経', bestOf(t, ['shakyo'])], ['白紙', bestOf(t, ['hakushi'])], ['紙', bestOf(t, ['kami'])]];
       const lastS = t.hist.length ? t.hist[t.hist.length - 1] : null;
       x += '<div class="lrow-detail">' +
         '<div class="imp-pick"><span class="note">重要度</span>' + [['A', 'A'], ['B', 'B'], ['C', 'C'], ['', 'なし']].map(([v, l]) => '<button type="button" class="imp-btn' + (v ? ' imp-' + v : '') + '" data-act="set-imp" data-id="' + t.id + '" data-v="' + v + '" aria-pressed="' + ((t.imp || '') === v) + '">' + l + '</button>').join('') + '</div>' +
         '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
         '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
         (REV() && t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
-        (() => { const rr = readRec(t.id); const ro = (S.reads && S.reads.by && S.reads.by[t.id] && !Array.isArray(S.reads.by[t.id])) ? S.reads.by[t.id] : {}; return '<div class="readline"><span class="note num">読んだ ' + rr.n + '回（黙読' + (ro.s || 0) + '・音読' + (ro.a || 0) + '）・累計 ' + rr.c.toLocaleString() + '字' + (rr.d.length ? '（最終 ' + jpDate(rr.d[rr.d.length - 1]) + '）' : '') + '</span>' + readBtns(t.id, true) + '</div>'; })() +
+        (() => { const rr = readRec(t.id); const ro = (S.reads && S.reads.by && S.reads.by[t.id] && !Array.isArray(S.reads.by[t.id])) ? S.reads.by[t.id] : {}; const L = lapsOf(t.imp); return '<div class="readline"><span class="note num">黙読 ' + (ro.s || 0) + ' / ' + L.mokudoku + '回・音読 ' + (ro.a || 0) + ' / ' + L.ondoku + '回・累計 ' + rr.c.toLocaleString() + '字' + (rr.d.length ? '（最終 ' + jpDate(rr.d[rr.d.length - 1]) + '）' : '') + '</span>' + readBtns(t.id, true) + '</div>'; })() +
         (() => { const ed = S.redEdit === t.id; const html = markHtml(t.text, autoRed(t.id));
           return '<div class="redbar"><span class="note">赤字 ' + redCount(html) + 'か所</span>' +
             (ed ? '<button class="btn primary small" type="button" data-act="red-add" data-id="' + t.id + '">選んだ部分を赤字に</button><button class="btn small" type="button" data-act="red-edit" data-id="' + t.id + '">完了</button><span class="note">赤字をタップすると外れます。本文を長押しで選んでから「選んだ部分を赤字に」。</span>'
@@ -1416,7 +1432,7 @@ function startPractice(r) {
     body.insertBefore(n, $('#inp'));
   }
   if (r.mode === 'shakyo') { liveShakyo(); }
-  if (r.mode === 'ana') { P.started = Date.now(); startTick(); const f = $('.blank'); if (f && matchMedia('(pointer:fine)').matches) f.focus(); }
+  if (r.mode === 'ana') { P.started = Date.now(); startTick(); }
   const ta = $('#inp'); if (ta && matchMedia('(pointer:fine)').matches) ta.focus();
 }
 function startTick() {
@@ -1521,15 +1537,14 @@ function anaHtml() {
   P.segs.forEach((s, i) => {
     if (!s.blank) { body += rr(Array.from(s.text).length); return; }
     body += rr(Array.from(s.lead || '').length);
-    const len = Array.from(plainFrac(s.ans)).length; off += Array.from(s.ans).length;
-    body += '<span class="bno">' + s.no + '</span><input class="blank" data-seg="' + i + '" style="width:' + Math.min(len * 1.05 + 1.4, 40) + 'em" autocomplete="off" spellcheck="false" autocapitalize="off" aria-label="空欄' + s.no + '">';
+    const n = Array.from(s.ans).length; const inner = rr(n);
+    body += '<span class="hole" data-act="hole" role="button" tabindex="0">' + inner + '</span>';
   });
   return '<div class="toolbar"><div class="seg">' + [1, 2, 3, 4].map(l => '<button type="button" data-act="ana-lvl" data-lvl="' + l + '" aria-pressed="' + (Number(P.lvl) === l) + '">' + ANA[l] + '</button>').join('') +
-    '<button type="button" data-act="ana-new">空欄を作り直す</button></div>' +
-    '<div class="statline"><span>時間 <span class="timer" id="timer">0:00</span></span><span>正解 <b id="st-ok">0</b> / ' + P.total + '</span></div></div>' +
-    '<div class="card orig" id="orig">' + body + '</div>' +
-    '<div class="actions" id="pr-actions"><button class="btn primary" type="button" data-act="finish-ana">答え合わせ</button><span class="kbd">正しく入力すると自動で次の空欄へ。Enter で次へ</span></div>' +
-    '<div id="pr-result"></div>';
+    '<button type="button" data-act="ana-new">空欄を作り直す</button><button type="button" data-act="hole-all">全部表示</button></div>' +
+    '<div class="statline"><span>時間 <span class="timer" id="timer">0:00</span></span><span>空欄 ' + P.total + 'か所（タップで表示）</span></div></div>' +
+    '<div class="card orig read-ana" id="orig">' + body + '</div>' +
+    '<div class="actions" id="pr-read">' + readBtns(P.id) + '<span class="kbd">空欄を思い出しながら黙読・音読し、終わったら記録します</span></div>';
 }
 function checkBlank(inp) {
   if (!P || P.checked || inp.classList.contains('ok')) return;
@@ -1693,6 +1708,10 @@ document.addEventListener('click', async e => {
   else if (act === 'today') { go({ view: 'today' }); }
   else if (act === 'phase') { S.settings.phase = el.dataset.v; saveSettings(); S.openSettings = true; if (S.settings.phase !== 'review') { if (['due', 'weak'].includes(S.lst)) S.lst = 'all'; if (['level', 'due'].includes(S.lsort)) S.lsort = 'no'; } render(); }
   else if (act === 'edit-goals') { S.editGoals = !S.editGoals; render(); }
+  else if (act === 'hole') { el.classList.toggle('show'); }
+  else if (act === 'hole-all') { const hs = $$('.hole'); const all = hs.every(x => x.classList.contains('show')); hs.forEach(x => x.classList.toggle('show', !all)); el.textContent = all ? '全部表示' : '全部隠す'; }
+  else if (act === 'read-done' && S.route.view === 'practice') { addRead(el.dataset.id, 1, el.dataset.kind); const b = $('#pr-read'); if (b) b.innerHTML = readBtns(el.dataset.id) + '<span class="kbd">記録しました。「空欄を作り直す」でもう一度読めます</span>'; toast((el.dataset.kind === 'a' ? '音読' : '黙読') + 'を記録しました。'); }
+  else if (act === 'read-undo' && S.route.view === 'practice') { addRead(el.dataset.id, -1); const b = $('#pr-read'); if (b) b.innerHTML = readBtns(el.dataset.id); }
   else if (act === 'read-done') { addRead(el.dataset.id, 1, el.dataset.kind); render(); toast((el.dataset.kind === 'a' ? '音読' : '黙読') + 'を記録しました。'); }
   else if (act === 'read-undo') { addRead(el.dataset.id, -1); render(); }
   else if (act === 'plan-open') { const id = el.dataset.id; S.q = ''; S.cat = ''; S.lst = 'all'; S.openRow = S.openRow || {}; S.openRow[id] = true; go({ view: 'list' }); setTimeout(() => { const b = document.querySelector('[data-act="toggle-row"][data-id="' + id + '"]'); if (b) b.scrollIntoView({ block: 'start' }); }, 30); }
@@ -1851,7 +1870,7 @@ document.addEventListener('change', e => {
     const o = $('#orig'); o.classList.toggle('veiled', t.checked); $('#st-peek').hidden = !t.checked;
   }
   else if (t.id === 'plan-total') { S.settings.planTotal = Math.max(1, Math.min(999, Number(t.value) || 65)); saveSettings(); S.openSettings = true; render(); }
-  else if (t.id && t.id.startsWith('goal-')) { S.settings.goals = Object.assign({}, goalVals(), { [t.id.slice(5)]: Math.max(0, Math.round(Number(t.value) || 0)) }); S.settings.goalsSet = true; saveSettings(); render(); }
+  else if (t.id && t.id.startsWith('lap-')) { const [, im, k] = t.id.split('-'); S.settings.laps = S.settings.laps || {}; S.settings.laps[im] = Object.assign({}, S.settings.laps[im] || {}, { [k]: Math.max(0, Math.min(99, Math.round(Number(t.value) || 0))) }); saveSettings(); render(); }
   else if (t.id === 'set-goal') { S.settings.goal = Math.max(1, Math.min(50, Number(t.value) || 3)); saveSettings(); S.openSettings = true; render(); }
   else if (t.id === 'set-exam') { S.settings.exam = t.value; saveSettings(); S.openSettings = true; render(); }
   else if (t.id === 'lst-sort') { S.lsort = t.value; render(); }
