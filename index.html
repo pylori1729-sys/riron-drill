@@ -395,7 +395,6 @@ html, body { overflow-x: hidden; }
       <button type="button" data-act="home" data-tab="home">ホーム</button>
       <button type="button" data-act="today" data-tab="today">本日の学習</button>
       <button type="button" data-act="list" data-tab="list">理論一覧</button>
-      <button type="button" data-act="plan" data-tab="plan">学習計画</button>
       <button type="button" data-act="help" data-tab="help">使い方・設定</button>
     </nav>
   </header>
@@ -613,7 +612,9 @@ function nextStepText(th) {
   if (lv >= STEPS.length) return '全段階クリア。白紙と紙で定期復習';
   return '次：' + STEPS[lv].t + 'で' + STEPS[lv].need + '%以上';
 }
+const REV = () => S.settings.phase === 'review';
 function dotsHtml(th) {
+  if (!REV()) return '';
   const lv = level(th);
   return '<span class="dots" title="習熟度 ' + lv + ' / 5">' + STEPS.map(s => '<i class="' + (s.keys.some(k => (th.best[k] || 0) >= s.need) ? 'on' : '') + '" title="' + esc(s.t) + '"></i>').join('') + '</span>';
 }
@@ -865,17 +866,18 @@ async function recordSession(id, key, score, secs, chars, hand) {
   th.last = today;
   updateSrs(th, key, score);
   const day = dayRec(today);
-  day.n += 1; day.c += chars; day.w += (hand || 0); day.s += Math.round(secs);
+  day.n += 1; day.c += chars; day.w += (hand || 0); day.s += Math.round(secs); addK(day, key, chars);
   saveTheory(id); Store.put('log', S.log); updateDock();
   return { prevBest, prev: prevSame ? prevSame.s : null, due: th.srs.due };
 }
 
 function dayRec(d) {
   const x = S.log.days[d] || {};
-  S.log.days[d] = { n: x.n || 0, c: x.c || 0, w: x.w || 0, s: x.s || 0, m: x.m || 0, r: x.r || 0, rn: x.rn || 0 };
+  S.log.days[d] = { n: x.n || 0, c: x.c || 0, w: x.w || 0, s: x.s || 0, m: x.m || 0, r: x.r || 0, rn: x.rn || 0, rs: x.rs || 0, ra: x.ra || 0, k: Object.assign({}, x.k || {}) };
   return S.log.days[d];
 }
-function dayGet(d) { const x = S.log.days[d] || {}; return { n: x.n || 0, c: x.c || 0, w: x.w || 0, s: x.s || 0, m: x.m || 0, r: x.r || 0, rn: x.rn || 0 }; }
+function dayGet(d) { const x = S.log.days[d] || {}; return { n: x.n || 0, c: x.c || 0, w: x.w || 0, s: x.s || 0, m: x.m || 0, r: x.r || 0, rn: x.rn || 0, rs: x.rs || 0, ra: x.ra || 0, k: Object.assign({}, x.k || {}) }; }
+function addK(day, mode, n) { if (!n) return; const k = String(mode || '').startsWith('ana') ? 'ana' : mode; day.k = day.k || {}; day.k[k] = (day.k[k] || 0) + n; }
 function fmtHMS(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 3600) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
 function fmtHM(s) { s = Math.round(s / 60); return s >= 60 ? Math.floor(s / 60) + '時間' + pad(s % 60) + '分' : s + '分'; }
 // characters typed in the practice that is open now and not yet saved
@@ -938,7 +940,7 @@ function commitPartial() {
   if (!P || P.done) return;
   const c = liveChars(); const secs = liveSecs();
   if (!c && secs < 5) return;
-  const day = dayRec(dstr()); day.c += c; day.s += Math.round(secs);
+  const day = dayRec(dstr()); day.c += c; day.s += Math.round(secs); addK(day, P.mode === 'ana' ? 'ana' : P.mode, c);
   P.cc = (P.cc || 0) + c; P.cs = (P.cs || 0) + secs;
   Store.put('log', S.log);
 }
@@ -974,7 +976,6 @@ function render() {
   else if (r.view === 'practice' && S.theories[r.id]) { v.innerHTML = viewPractice(r); startPractice(r); }
   else if (r.view === 'list') v.innerHTML = viewList();
   else if (r.view === 'help') v.innerHTML = viewHelp();
-  else if (r.view === 'plan') v.innerHTML = viewPlan();
   else if (r.view === 'today') v.innerHTML = viewToday();
   else { S.route = { view: 'home' }; v.innerHTML = viewHome(); }
   $$('#maintabs button').forEach(b => { if (b.dataset.tab === S.route.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -1042,7 +1043,7 @@ function viewHome() {
   const nPct = Math.min(100, Math.round(p.n / p.total * 100));
   const dn = p.items.filter(x => readTodayN(x.t.id)).length;
   // 写経フェーズ
-  h += '<details class="section fold" data-fold="phase"' + foldAttr('phase') + '><summary class="section-head"><h2>写経フェーズ</h2></summary><div class="fold-body"><div class="card"><div class="band">' +
+  h += '<details class="section fold" data-fold="phase"' + foldAttr('phase') + '><summary class="section-head"><h2>' + (REV() ? '写経の進み' : '写経フェーズ') + '</h2></summary><div class="fold-body"><div class="card"><div class="band">' +
     '<div class="stat"><span class="eyebrow">写経の進み</span><span class="big num">' + p.n + '<small>/ ' + p.total + ' 題</small></span>' +
       '<div class="bar' + (p.n >= p.total ? ' done' : '') + '"><i style="width:' + nPct + '%"></i></div><span class="note num">残り約 ' + p.remainC.toLocaleString() + '字</span></div>' +
     '<div class="stat"><span class="eyebrow">今日の文字数</span><span class="big num">' + dayC.toLocaleString() + '<small>/ 3,000 字</small></span>' +
@@ -1054,9 +1055,11 @@ function viewHome() {
 
   // 本日の学習
   h += '<details class="section fold" data-fold="todaysum"' + foldAttr('todaysum') + '><summary class="section-head"><h2>本日の学習</h2><button class="btn small" type="button" data-act="today">開く</button></summary><div class="fold-body"><div class="card rows">' +
-    '<div class="row"><div class="row-main"><div class="row-meta"><span>読み返し ' + dn + ' / ' + p.items.length + '題</span><span>復習 ' + due.length + '題</span><span class="num">今日読んだ ' + (td.r || 0).toLocaleString() + '字・' + (td.rn || 0) + '回</span></div></div></div>' +
-    p.items.filter(x => !readTodayN(x.t.id)).slice(0, 3).map(x => '<div class="row plan-row"><div class="row-main"><button class="linkbtn row-title" type="button" data-act="plan-open" data-id="' + x.t.id + '">' + (x.t.no ? '<span class="no">' + esc(x.t.no) + '</span>' : '') + esc(x.t.title) + '</button><div class="row-meta"><span class="plan-kind">' + x.kind + '</span><span>' + esc(x.why) + '</span></div></div><div class="row-act">' + readBtns(x.t.id) + '</div></div>').join('') +
+    '<div class="row"><div class="row-main"><div class="row-meta"><span>読み返し ' + dn + ' / ' + p.items.length + '題</span>' + (REV() ? '<span>復習 ' + due.length + '題</span>' : '') + '<span class="num">今日読んだ ' + (td.r || 0).toLocaleString() + '字・' + (td.rn || 0) + '回</span></div></div></div>' +
+    p.items.filter(x => !readTodayN(x.t.id)).slice(0, 3).map(x => '<div class="row plan-row"><div class="row-main"><button class="linkbtn row-title" type="button" data-act="plan-open" data-id="' + x.t.id + '">' + (x.t.no ? '<span class="no">' + esc(x.t.no) + '</span>' : '') + esc(x.t.title) + '</button><div class="row-meta"><span class="plan-kind">' + x.kind + '</span><span>' + esc(x.why) + '</span></div></div><div class="row-act">' + readBtns(x.t.id, false, x.kind === '音読' ? 'a' : 's') + '</div></div>').join('') +
     '</div></div></details>';
+
+  h += goalsHtml();
 
   // 学習の記録
   h += '<details class="section fold" data-fold="stats"' + foldAttr('stats') + '><summary class="section-head"><h2>学習の記録</h2></summary><div class="fold-body"><div class="card"><div class="band">' +
@@ -1093,10 +1096,18 @@ function viewHelp() {
     '<li><b>紙に書く</b>：本試験と同じく手で書き、一文ずつ ○△× で自己採点。</li>' +
     '<li>白紙・紙の点数で次の復習日が自動で決まります（1日→3日→7日→15日→1か月…）。</li></ol></div></div></details>';
 
+  h += '<details class="section fold" data-fold="planmethod" open><summary class="section-head"><h2>計画の考え方</h2></summary><div class="fold-body"><div class="card tips"><ol>' +
+    '<li><b>忘却曲線</b>：覚えた翌日・3日後・1週間後・2週間後・1か月後と、間隔を広げながら思い出すと忘れにくくなります。「本日の学習」にこの間隔で自動的に並びます（写経した日が起点）。</li>' +
+    '<li><b>写経期間中</b>：1日2題を写経（約60〜75分）→ 前日分を音読（約7分）→ 3日前・7日前の分を黙読（約10分）。</li>' +
+    '<li><b>回し読み</b>：上とは別に、しばらく読んでいない理論を毎日少しずつ（全体を約8日で1周）黙読か音読します。</li>' +
+    '<li><b>写経が終わったら</b>：65題を7〜10日で1周（毎日7〜9題・約30分）。1か月以上たった理論は白紙タイピングで抜けを確認し、書けなかった理論は間隔を短く戻します。</li>' +
+    '<li>黙読は1題2〜3分、音読は3〜4分。1回を丁寧にやるより、短く何度も目に触れることを優先します。</li></ol></div></div></details>';
   // settings
   h += '<details class="section fold" id="settings"' + (S.openSettings !== false ? ' open' : '') + '><summary class="section-head"><h2>設定とバックアップ</h2></summary><div class="fold-body"><div class="card settings-body">' +
     '<div class="field-row"><div class="field"><label for="set-goal">1日の目標回数</label><input class="input" id="set-goal" type="number" min="1" max="50" value="' + esc(goal) + '"></div>' +
     '<div class="field"><label for="set-exam">本試験の日</label><input class="input" id="set-exam" type="date" value="' + esc(S.settings.exam) + '"></div></div>' +
+    '<div class="field-row"><div class="field"><label for="plan-total">理論の総数（題）</label><input class="input" id="plan-total" type="number" min="1" max="999" inputmode="numeric" value="' + Math.max(1, Number(S.settings.planTotal) || 65) + '"></div>' +
+    '<div class="field"><span class="lbl">学習フェーズ</span><div class="skins">' + [['shakyo', '写経フェーズ'], ['review', '白紙・紙フェーズ']].map(([k, l]) => '<button class="skin" type="button" data-act="phase" data-v="' + k + '" aria-pressed="' + ((S.settings.phase || 'shakyo') === k) + '">' + l + '</button>').join('') + '</div><span class="note">白紙・紙フェーズにすると、習熟度・復習日の表示と絞り込みが出ます。</span></div></div>' +
     '<div class="field"><span class="lbl">配色</span><div class="skins">' + SKINS.map(k => '<button class="skin" type="button" data-act="skin" data-skin="' + k.k + '" aria-pressed="' + ((S.settings.skin || 'auto') === k.k) + '"><i style="background:' + k.sw + '"></i>' + k.t + '</button>').join('') + '</div></div>' +
     '<label class="check"><input type="checkbox" id="set-space"' + (S.settings.ignoreSpace ? ' checked' : '') + '> 採点で空白・改行を無視する（Kindleからの貼り付け向け）</label>' +
     '<div class="field"><span class="lbl">保存先</span><span class="note">' + (Store.mode === 'api'
@@ -1112,7 +1123,7 @@ function viewHelp() {
     ['赤字・太字・斜体', '<p>登録・編集画面で本文の一部を選び、上の「赤字」「太字」「斜体」ボタンを押すと、[[赤字]]・**太字**・__斜体__ の印が付きます。印は練習の採点や文字数では無視されます。</p><p>理論一覧で理論を開き「赤字を直す」を押すと、赤字をタップで外したり、長押しで選んだ部分を赤字にしたりできます。「Claudeの赤字」は、Claudeが重要だと判断した語句です（一覧のボタンでオン・オフ）。</p>'],
     ['赤シート・本文の一括表示', '<p>理論一覧の「本文を全部開く」で全理論の本文を読めます。「赤シート オン」で赤字が隠れ、タップするとそこだけ表示されます。</p>'],
     ['Claude要約・Claudeへの依頼', '<p>理論一覧で理論を開き「Claude要約」を押すと、その理論が何を定めているかの要約が出ます。新しく登録した理論は「Claudeに要約を依頼」「Claudeに赤字を依頼」を押すと、1日3回（7時台・13時台・21時台）の確認でClaudeが作って反映します。急ぐときはチャットで頼んでください。</p>'],
-    ['学習計画', '<p>「学習計画」タブに写経の残り字数と終了日の見込みが、「本日の学習」タブに今日の写経・読み返し・復習が出ます。読み返しは写経した日から翌日・3日・7日・14日・30日の間隔で並び、ほかに読んでいない理論も少しずつ混ざります。読み返しや本文を読んだら「読んだ」を押してください（理論一覧で理論を開いても押せます）。読んだ回数と字数が記録され、日別の記録にも「読んだ」字数が出ます。理論名を押すと理論一覧でその本文が開きます。全部の題数は同じ画面で変えられます。</p>'],
+    ['学習計画', '<p>ホームの「写経フェーズ」に写経の残り字数と終了日の見込みが、「本日の学習」タブに今日の写経・読み返し（白紙・紙フェーズでは復習も）が出ます。読み返しは写経した日から翌日・3日・7日・14日・30日の間隔で並び、ほかに読んでいない理論も少しずつ混ざります。読み返しや本文を読んだら「読んだ」を押してください（理論一覧で理論を開いても押せます）。読んだ回数と字数が記録され、日別の記録にも「読んだ」字数が出ます。理論名を押すと理論一覧でその本文が開きます。理論の総数と学習フェーズは「設定とバックアップ」で変えられます。</p>'],
     ['柱の暗記', '<p>理論一覧で理論を開き「柱の暗記」を押すと、本文の「1.」「2.」…の見出しを入力して答え合わせできます。その間は本文が隠れます。</p>'],
     ['重要度・文字数', '<p>理論一覧で理論を開くと、重要度を A・B・C・なし から選べます。一覧の右側の「○○字」は本文の文字数（空白・改行・印を除く）です。絞り込みと並べ替えにも使えます。</p>'],
     ['今日の記録・文字数', '<p>画面下のバーに今日の文字数（タイピング＋手書き）と学習時間が出ます。「文字数をコピー」でコピーでき、「直す」で手で修正できます。学習タイマーや、ホームの「日別の記録」から他の勉強時間も追加できます。</p>']
@@ -1134,21 +1145,26 @@ function readRec(id) {
 function readsOf(id) { return readRec(id).d; }
 function readTodayN(id) { const r = readRec(id); return r.td === dstr() ? r.tk : 0; }
 function readBefore(id, day) { const a = readsOf(id).filter(x => x < day); return a.length ? a[a.length - 1] : null; }
-function addRead(id, sign) {
+function addRead(id, sign, kind) {
   const today = dstr(); const t = S.theories[id]; if (!t) return;
   const len = textLen(t);
   S.reads = S.reads && S.reads.by ? S.reads : { v: 2, by: {} };
-  const r = readRec(id); if (r.td !== today) { r.td = today; r.tk = 0; }
-  if (sign > 0) { r.n++; r.c += len; r.tk++; if (!r.d.includes(today)) r.d.push(today); }
-  else { if (r.tk <= 0) return; r.n = Math.max(0, r.n - 1); r.c = Math.max(0, r.c - len); r.tk--; if (!r.tk) r.d = r.d.filter(x => x !== today); }
+  const r = readRec(id); const old = (S.reads.by[id] && !Array.isArray(S.reads.by[id])) ? S.reads.by[id] : {};
+  r.s = old.s || 0; r.a = old.a || 0; r.tl = (old.td === today && old.tl) ? old.tl.slice() : [];
+  if (r.td !== today) { r.td = today; r.tk = 0; r.tl = []; }
+  if (sign > 0) { kind = kind === 'a' ? 'a' : 's'; r.n++; r.c += len; r.tk++; r[kind]++; r.tl.push(kind); if (!r.d.includes(today)) r.d.push(today); }
+  else { if (r.tk <= 0) return; kind = r.tl.pop() || 's'; r.n = Math.max(0, r.n - 1); r.c = Math.max(0, r.c - len); r.tk--; r[kind] = Math.max(0, r[kind] - 1); if (!r.tk) r.d = r.d.filter(x => x !== today); }
   r.d = r.d.sort().slice(-40); S.reads.v = 2; S.reads.by[id] = r; S.reads.updated = today;
   const day = dayRec(today); day.rn = Math.max(0, (day.rn || 0) + sign); day.r = Math.max(0, (day.r || 0) + sign * len);
+  if (kind === 'a') day.ra = Math.max(0, (day.ra || 0) + sign * len); else day.rs = Math.max(0, (day.rs || 0) + sign * len);
   Store.put('reads', S.reads); Store.put('log', S.log); updateDock();
 }
-function readBtns(id, big) {
-  const k = readTodayN(id);
-  return '<button class="btn small' + (k ? '' : ' primary') + '" type="button" data-act="read-done" data-id="' + id + '">' + (k ? '読んだ ✓' + (k > 1 ? '×' + k : '') + (big ? '（もう1回）' : '') : '読んだ') + '</button>' +
-    (k ? '<button class="linkbtn" type="button" data-act="read-undo" data-id="' + id + '">取り消す</button>' : '');
+function readTodayKinds(id) { const r = S.reads && S.reads.by && S.reads.by[id]; return r && !Array.isArray(r) && r.td === dstr() && r.tl ? r.tl : []; }
+function readBtns(id, big, hint) {
+  const k = readTodayN(id); const tl = readTodayKinds(id);
+  const ns = tl.filter(x => x === 's').length, na = tl.filter(x => x === 'a').length;
+  const b = (kd, label, n) => '<button class="btn small' + (!k && (hint ? hint === kd : kd === 's') ? ' primary' : '') + '" type="button" data-act="read-done" data-kind="' + kd + '" data-id="' + id + '">' + label + (n ? ' ✓' + (n > 1 ? '×' + n : '') : '') + '</button>';
+  return b('s', '黙読した', ns) + b('a', '音読した', na) + (k ? '<button class="linkbtn" type="button" data-act="read-undo" data-id="' + id + '">取り消す</button>' : '');
 }
 function planData() {
   const today = dstr();
@@ -1183,38 +1199,16 @@ function planData() {
   const newToday = real.filter(t => t.created === today).length;
   return { today, n, total, chars, avg, remainN, remainC, pace, finPace: fin(pace), fin3000: fin(3000), items, newToday };
 }
-function viewPlan() {
-  const p = planData();
-  const pct = Math.min(100, Math.round(p.n / p.total * 100));
-  let h = '';
-  // progress
-  h += '<div class="section"><div class="section-head"><h2>写経の進み</h2></div><div class="card"><div class="band">' +
-    '<div class="stat"><span class="eyebrow">登録した理論</span><span class="big num">' + p.n + '<small>/ ' + p.total + ' 題</small></span>' +
-      '<div class="bar' + (p.n >= p.total ? ' done' : '') + '"><i style="width:' + pct + '%"></i></div>' +
-      '<label class="note">全部で <input class="input plan-total num" id="plan-total" type="number" min="1" max="999" inputmode="numeric" value="' + p.total + '"> 題</label></div>' +
-    '<div class="stat"><span class="eyebrow">残り（見込み）</span><span class="big num">' + p.remainC.toLocaleString() + '<small>字</small></span><span class="note num">' + p.remainN + '題 × 平均' + p.avg.toLocaleString() + '字</span></div>' +
-    '<div class="stat"><span class="eyebrow">今のペース</span><span class="big num">' + p.pace.toLocaleString() + '<small>字/日</small></span><span class="note">' + (p.remainC <= 0 ? '写経は完了です' : p.finPace ? jpDate(p.finPace) + 'ごろ終了' : '記録がたまると終了日を予想します') + '</span></div>' +
-    '<div class="stat"><span class="eyebrow">1日3,000字なら</span><span class="big num">' + (p.fin3000 ? Math.ceil(p.remainC / 3000) : 0) + '<small>日</small></span><span class="note">' + (p.fin3000 ? jpDate(p.fin3000) + 'ごろ終了' : '－') + '</span></div>' +
-    '</div><div class="plan-num note num"><span>登録済み本文 ' + p.chars.toLocaleString() + '字</span><span>全体の見込み ' + (p.chars + p.remainC).toLocaleString() + '字</span><span>ペースは昨日までの7日間（タイピング＋手書き）の平均</span></div></div></div>';
-  // method
-  h += '<details class="section fold" data-fold="planmethod" open><summary class="section-head"><h2>計画の考え方</h2></summary><div class="fold-body"><div class="card tips"><ol>' +
-    '<li><b>忘却曲線</b>：覚えた翌日・3日後・1週間後・2週間後・1か月後と、間隔を広げながら思い出すと忘れにくくなります。「本日の学習」タブにこの間隔で自動的に並びます（写経した日が起点）。</li>' +
-    '<li><b>写経期間中</b>：1日2題を写経（約60〜75分）→ 前日分を音読（約7分）→ 3日前・7日前の分を黙読（約10分）。</li>' +
-    '<li><b>回し読み</b>：上とは別に、しばらく読んでいない理論を毎日少しずつ（全体を約8日で1周）黙読か音読します。</li>' +
-    '<li><b>写経が終わったら</b>：65題を7〜10日で1周（毎日7〜9題・約30分）。1か月以上たった理論は白紙タイピングで抜けを確認し、書けなかった理論は間隔を短く戻します。</li>' +
-    '<li>黙読は1題2〜3分、音読は3〜4分。1回を丁寧にやるより、短く何度も目に触れることを優先します。</li></ol></div></div></details>';
-  return h;
-}
 
 function viewToday() {
   const today = dstr(); const p = planData(); const td = dayGet(today);
-  const due = sortedTheories().filter(t => t.srs && t.srs.due && t.srs.due <= today);
+  const due = REV() ? sortedTheories().filter(t => t.srs && t.srs.due && t.srs.due <= today) : [];
   let h = '';
   if (S.note) h += '<div class="banner" style="margin-bottom:16px">' + esc(S.note) + '</div>';
   h += '<div class="section"><div class="card"><div class="band">' +
     '<div class="stat"><span class="eyebrow">今日の文字数</span><span class="big num">' + (td.c + td.w).toLocaleString() + '<small>字</small></span><span class="note">タイピング＋手書き</span></div>' +
     '<div class="stat"><span class="eyebrow">今日読んだ</span><span class="big num">' + td.r.toLocaleString() + '<small>字</small></span><span class="note num">' + td.rn + '回</span></div>' +
-    '<div class="stat"><span class="eyebrow">復習</span><span class="big num">' + due.length + '<small>題</small></span></div>' +
+    '<div class="stat"><span class="eyebrow">' + (REV() ? '復習' : '今日の写経') + '</span><span class="big num">' + (REV() ? due.length + '<small>題</small>' : p.newToday + '<small>/ 2 題</small>') + '</span></div>' +
     '<div class="stat"><span class="eyebrow">読み返し</span><span class="big num">' + p.items.filter(x => readTodayN(x.t.id)).length + '<small>/ ' + p.items.length + ' 題</small></span></div>' +
     '</div></div></div>';
   const done = p.items.filter(x => readTodayN(x.t.id)).length;
@@ -1229,7 +1223,7 @@ function viewToday() {
       h += '<div class="row plan-row' + (isDone ? ' done' : '') + '"><div class="row-main">' +
         '<button class="linkbtn row-title" type="button" data-act="plan-open" data-id="' + x.t.id + '">' + (x.t.no ? '<span class="no">' + esc(x.t.no) + '</span>' : '') + esc(x.t.title) + '</button>' +
         '<div class="row-meta"><span class="plan-kind">' + x.kind + '</span><span>' + esc(x.why) + '</span><span class="num">' + textLen(x.t).toLocaleString() + '字</span></div></div>' +
-        '<div class="row-act">' + readBtns(x.t.id) + '</div></div>';
+        '<div class="row-act">' + readBtns(x.t.id, false, x.kind === '音読' ? 'a' : 's') + '</div></div>';
     });
   } else {
     h += '<div class="row"><div class="row-main"><div class="row-meta">今日の読み返しはありません。</div></div></div>';
@@ -1237,6 +1231,7 @@ function viewToday() {
   h += '</div></div>';
 
   // review
+  if (!REV()) return h;
   h += '<div class="section"><div class="section-head"><h2>今日の復習' + (due.length ? ' <span class="chip due">' + due.length + '題</span>' : '') + '</h2></div><span class="note">白紙・紙の結果で次の復習日が決まります（90%以上で間隔が伸びる）</span><div class="card rows">';
   if (due.length) {
     due.forEach(t => {
@@ -1249,6 +1244,44 @@ function viewToday() {
     h += '<div class="empty">今日が期限の復習はありません。新しい理論を一つ進めるか、習熟度の低い理論を練習しましょう。</div>';
   }
   h += '</div></div>';
+  return h;
+}
+
+/* ---------- goals until the exam ---------- */
+const GOAL_DEFS = [
+  ['shakyo', '写経', 2], ['mokudoku', '黙読', 15], ['ondoku', '音読', 5], ['hakushi', '白紙タイピング', 5], ['kami', '紙に手書き', 2]
+];
+function goalBase() { const p = planData(); return Math.max(1, p.chars + p.remainC); }
+function goalVals() {
+  const g = S.settings.goals || {}; const base = goalBase(); const out = {};
+  GOAL_DEFS.forEach(([k, , laps]) => { out[k] = g[k] != null ? g[k] : Math.round(base * laps / 10000) * 10000; });
+  return out;
+}
+function goalDone() {
+  const o = { shakyo: 0, mokudoku: 0, ondoku: 0, hakushi: 0, kami: 0 };
+  Object.values(S.log.days).forEach(x => {
+    const k = x.k || {}; const ra = x.ra || 0; const rs = x.rs != null && (x.rs || x.ra) ? x.rs : Math.max(0, (x.r || 0) - ra);
+    o.shakyo += Math.max(0, (x.c || 0) - (k.ana || 0) - (k.hakushi || 0) - (k.kami || 0));
+    o.mokudoku += rs; o.ondoku += ra; o.hakushi += k.hakushi || 0; o.kami += x.w || 0;
+  });
+  return o;
+}
+function goalsHtml() {
+  const today = dstr(); const g = goalVals(); const d = goalDone(); const base = goalBase();
+  const left = S.settings.exam ? daysBetween(today, S.settings.exam) : null;
+  let h = '<details class="section fold" data-fold="goals"' + foldAttr('goals') + '><summary class="section-head"><h2>本試験までの目標</h2><button class="btn small" type="button" data-act="edit-goals">' + (S.editGoals ? '完了' : '目標を変える') + '</button></summary><div class="fold-body"><div class="card rows">';
+  if (!S.settings.goalsSet) h += '<div class="row"><div class="row-main"><div class="row-meta">仮の目標です（理論全体 約' + base.toLocaleString() + '字 × 周回数）。「目標を変える」で自分の数字にできます。</div></div></div>';
+  if (left === null || left < 0) h += '<div class="row"><div class="row-main"><div class="row-meta"><span>試験日を設定すると、1日あたりに必要な字数を出します。</span><button class="linkbtn" data-act="open-settings" type="button">試験日を設定</button></div></div></div>';
+  GOAL_DEFS.forEach(([k, label]) => {
+    const goal = g[k] || 0, done = d[k] || 0; const pct = goal ? Math.min(100, Math.round(done / goal * 100)) : 0;
+    const per = left > 0 && goal > done ? Math.ceil((goal - done) / left) : 0;
+    h += '<div class="row"><div class="row-main"><div class="row-title">' + label + ' <span class="note num">' + done.toLocaleString() + ' / ' + goal.toLocaleString() + '字（' + pct + '%）</span></div>' +
+      '<div class="bar' + (goal && done >= goal ? ' done' : '') + '"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="row-meta num"><span>約' + (done / base).toFixed(1) + '周 / 目標 約' + (goal / base).toFixed(1) + '周</span>' + (left > 0 ? '<span>' + (goal > done ? '1日あたり ' + per.toLocaleString() + '字' : '達成') + '</span>' : '') + '</div>' +
+      (S.editGoals ? '<label class="note">目標 <input class="input plan-total num" style="width:8em" id="goal-' + k + '" type="number" min="0" step="10000" inputmode="numeric" value="' + goal + '"> 字</label>' : '') +
+      '</div></div>';
+  });
+  h += '</div><span class="note">写経＝写経モードと登録画面の入力、白紙＝白紙モードの入力、紙＝手書きの字数、黙読・音読＝「黙読した」「音読した」で記録した本文の字数。</span></div></details>';
   return h;
 }
 
@@ -1280,8 +1313,8 @@ function viewList() {
     (S.red && S.red.by && Object.keys(S.red.by).length ? '<button class="btn small" type="button" data-act="auto-red" aria-pressed="' + (S.autoRed !== false) + '">Claudeの赤字 ' + (S.autoRed !== false ? 'オン' : 'オフ') + '</button>' : '') +
     (S.sheet ? '<span class="note">隠れた赤字はタップすると表示されます</span>' : '') + '</div>' +
     '<div class="filters"><input class="input" id="lib-q" type="search" placeholder="タイトル・本文で探す" value="' + esc(S.q) + '">' +
-    '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ'], ['impA', '重要度A'], ['impB', '重要度B'], ['impC', '重要度C'], ['impNone', '重要度なし']].map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-    '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['imp', '重要度順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順'], ['len', '文字数の多い順']].map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+    '<select class="input" id="lst-filter" aria-label="絞り込み">' + [['all', 'すべて'], ['due', '今日の復習'], ['new', '未練習'], ['weak', '白紙まだ'], ['impA', '重要度A'], ['impB', '重要度B'], ['impC', '重要度C'], ['impNone', '重要度なし']].filter(([v]) => REV() || !['due', 'weak'].includes(v)).map(([v, l]) => '<option value="' + v + '"' + (st === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+    '<select class="input" id="lst-sort" aria-label="並べ替え">' + [['no', '番号順'], ['imp', '重要度順'], ['level', '習熟度の低い順'], ['due', '復習日順'], ['recent', '最近練習した順'], ['len', '文字数の多い順']].filter(([v]) => REV() || !['level', 'due'].includes(v)).map(([v, l]) => '<option value="' + v + '"' + (sort === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
     (cats.length > 1 ? '<div class="seg"><button type="button" data-act="cat" data-cat="" aria-pressed="' + (!S.cat) + '">全分類</button>' + cats.map(c => '<button type="button" data-act="cat" data-cat="' + esc(c) + '" aria-pressed="' + (S.cat === c) + '">' + esc(c) + '</button>').join('') + '</div>' : '') +
     '</div>';
 
@@ -1295,7 +1328,7 @@ function viewList() {
     let x = '<div class="lrow' + (open ? ' open' : '') + '">' +
       '<button class="lrow-main" type="button" data-act="toggle-row" data-id="' + t.id + '" aria-expanded="' + !!open + '">' +
       '<span class="lrow-no">' + esc(t.no || '') + '</span>' + impChip(t) + '<span class="lrow-title">' + esc(t.title) + '</span>' +
-      (due ? '<span class="chip due">復習</span>' : '') + (t.sample ? '<span class="chip sample">サンプル</span>' : '') + '</button>' +
+      (due && REV() ? '<span class="chip due">復習</span>' : '') + (t.sample ? '<span class="chip sample">サンプル</span>' : '') + '</button>' +
       '<span class="lrow-side"><span class="lrow-len num">' + textLen(t).toLocaleString() + '字</span>' + dotsHtml(t) +
       '<button class="btn primary small" type="button" data-act="practice" data-id="' + t.id + '" data-mode="' + r.mode + '" data-lvl="' + (r.lvl || '') + '">' + esc(recLabel(r)) + '</button></span></div>';
     if (open) {
@@ -1305,8 +1338,8 @@ function viewList() {
         '<div class="imp-pick"><span class="note">重要度</span>' + [['A', 'A'], ['B', 'B'], ['C', 'C'], ['', 'なし']].map(([v, l]) => '<button type="button" class="imp-btn' + (v ? ' imp-' + v : '') + '" data-act="set-imp" data-id="' + t.id + '" data-v="' + v + '" aria-pressed="' + ((t.imp || '') === v) + '">' + l + '</button>').join('') + '</div>' +
         '<div class="row-meta num">' + bs.map(([l, v]) => '<span>' + l + ' <b class="' + scoreCls(v) + '">' + (v === null ? '－' : v + '%') + '</b></span>').join('') +
         '<span>' + (lastS ? '最終 ' + (daysBetween(lastS.d, today) === 0 ? '今日' : daysBetween(lastS.d, today) + '日前') : '未練習') + '</span>' +
-        (t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
-        (() => { const rr = readRec(t.id); return '<div class="readline"><span class="note num">読んだ ' + rr.n + '回・累計 ' + rr.c.toLocaleString() + '字' + (rr.d.length ? '（最終 ' + jpDate(rr.d[rr.d.length - 1]) + '）' : '') + '</span>' + readBtns(t.id, true) + '</div>'; })() +
+        (REV() && t.srs && t.srs.due ? '<span>次の復習 ' + jpDate(t.srs.due) + '</span>' : '') + '</div>' +
+        (() => { const rr = readRec(t.id); const ro = (S.reads && S.reads.by && S.reads.by[t.id] && !Array.isArray(S.reads.by[t.id])) ? S.reads.by[t.id] : {}; return '<div class="readline"><span class="note num">読んだ ' + rr.n + '回（黙読' + (ro.s || 0) + '・音読' + (ro.a || 0) + '）・累計 ' + rr.c.toLocaleString() + '字' + (rr.d.length ? '（最終 ' + jpDate(rr.d[rr.d.length - 1]) + '）' : '') + '</span>' + readBtns(t.id, true) + '</div>'; })() +
         (() => { const ed = S.redEdit === t.id; const html = markHtml(t.text, autoRed(t.id));
           return '<div class="redbar"><span class="note">赤字 ' + redCount(html) + 'か所</span>' +
             (ed ? '<button class="btn primary small" type="button" data-act="red-add" data-id="' + t.id + '">選んだ部分を赤字に</button><button class="btn small" type="button" data-act="red-edit" data-id="' + t.id + '">完了</button><span class="note">赤字をタップすると外れます。本文を長押しで選んでから「選んだ部分を赤字に」。</span>'
@@ -1641,7 +1674,7 @@ function doImport() {
   if (docs.log && docs.log.days) {
     Object.entries(docs.log.days).forEach(([k, v]) => {
       const cur = S.log.days[k];
-      if (!cur || ((v.c || 0) + (v.w || 0) + (v.s || 0) + (v.m || 0)) > ((cur.c || 0) + (cur.w || 0) + (cur.s || 0) + (cur.m || 0))) S.log.days[k] = { n: v.n || 0, c: v.c || 0, w: v.w || 0, s: v.s || 0, m: v.m || 0, r: Math.max(v.r || 0, (cur && cur.r) || 0), rn: Math.max(v.rn || 0, (cur && cur.rn) || 0) };
+      if (!cur || ((v.c || 0) + (v.w || 0) + (v.s || 0) + (v.m || 0)) > ((cur.c || 0) + (cur.w || 0) + (cur.s || 0) + (cur.m || 0))) S.log.days[k] = { n: v.n || 0, c: v.c || 0, w: v.w || 0, s: v.s || 0, m: v.m || 0, r: Math.max(v.r || 0, (cur && cur.r) || 0), rn: Math.max(v.rn || 0, (cur && cur.rn) || 0), rs: Math.max(v.rs || 0, (cur && cur.rs) || 0), ra: Math.max(v.ra || 0, (cur && cur.ra) || 0), k: Object.assign({}, (cur && cur.k) || {}, v.k || {}) };
     });
     Store.put('log', S.log);
   }
@@ -1657,9 +1690,10 @@ document.addEventListener('click', async e => {
   if (act === 'home') { go({ view: 'home' }); }
   else if (act === 'list') { go({ view: 'list' }); }
   else if (act === 'help') { go({ view: 'help' }); }
-  else if (act === 'plan') { go({ view: 'plan' }); }
   else if (act === 'today') { go({ view: 'today' }); }
-  else if (act === 'read-done') { addRead(el.dataset.id, 1); render(); toast('読んだ回数を記録しました。'); }
+  else if (act === 'phase') { S.settings.phase = el.dataset.v; saveSettings(); S.openSettings = true; if (S.settings.phase !== 'review') { if (['due', 'weak'].includes(S.lst)) S.lst = 'all'; if (['level', 'due'].includes(S.lsort)) S.lsort = 'no'; } render(); }
+  else if (act === 'edit-goals') { S.editGoals = !S.editGoals; render(); }
+  else if (act === 'read-done') { addRead(el.dataset.id, 1, el.dataset.kind); render(); toast((el.dataset.kind === 'a' ? '音読' : '黙読') + 'を記録しました。'); }
   else if (act === 'read-undo') { addRead(el.dataset.id, -1); render(); }
   else if (act === 'plan-open') { const id = el.dataset.id; S.q = ''; S.cat = ''; S.lst = 'all'; S.openRow = S.openRow || {}; S.openRow[id] = true; go({ view: 'list' }); setTimeout(() => { const b = document.querySelector('[data-act="toggle-row"][data-id="' + id + '"]'); if (b) b.scrollIntoView({ block: 'start' }); }, 30); }
   else if (act === 'lst') { S.lst = el.dataset.v; render(); }
@@ -1816,7 +1850,8 @@ document.addEventListener('change', e => {
   if (t.id === 'opt-veil') {
     const o = $('#orig'); o.classList.toggle('veiled', t.checked); $('#st-peek').hidden = !t.checked;
   }
-  else if (t.id === 'plan-total') { S.settings.planTotal = Math.max(1, Math.min(999, Number(t.value) || 65)); saveSettings(); render(); }
+  else if (t.id === 'plan-total') { S.settings.planTotal = Math.max(1, Math.min(999, Number(t.value) || 65)); saveSettings(); S.openSettings = true; render(); }
+  else if (t.id && t.id.startsWith('goal-')) { S.settings.goals = Object.assign({}, goalVals(), { [t.id.slice(5)]: Math.max(0, Math.round(Number(t.value) || 0)) }); S.settings.goalsSet = true; saveSettings(); render(); }
   else if (t.id === 'set-goal') { S.settings.goal = Math.max(1, Math.min(50, Number(t.value) || 3)); saveSettings(); S.openSettings = true; render(); }
   else if (t.id === 'set-exam') { S.settings.exam = t.value; saveSettings(); S.openSettings = true; render(); }
   else if (t.id === 'lst-sort') { S.lsort = t.value; render(); }
