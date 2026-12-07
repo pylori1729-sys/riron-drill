@@ -724,6 +724,20 @@ function redList(id) { S.red = S.red || { v: 1, by: {} }; S.red.by = S.red.by ||
 function saveRed() { S.red.updated = dstr(); Store.put('redmarks', S.red); }
 function redCount(html) { return new Set((html.match(/data-mk="[^"]+"/g) || [])).size; }
 // Claudeが置いた「本文の修正」（id=fixes: {items:[{id,from,to}]}）を当てて保存し、使い終わったら消す
+// Claudeからの届け物（id=inbox_*: {red:{理論id:[語句]}, sum:{理論id:本文}}）を取り込み、使い終わったら消す
+function applyInbox(docs) {
+  const ids = Object.keys(docs || {}).filter(k => /^inbox/.test(k)); if (!ids.length) return;
+  let nr = 0, ns = 0; const done = [];
+  ids.forEach(k => { const x = docs[k] || {};
+    Object.entries(x.red || {}).forEach(([id, l]) => { if (!Array.isArray(l)) return; const cur = redList(id); l.forEach(ph => { if (ph && !cur.includes(ph)) { cur.push(ph); nr++; } }); done.push(id + ':red'); });
+    Object.entries(x.sum || {}).forEach(([id, t]) => { if (typeof t !== 'string') return; S.sum = S.sum || { v: 1, by: {} }; S.sum.by = S.sum.by || {}; S.sum.by[id] = t; ns++; done.push(id + ':summary'); });
+  });
+  if (nr || done.some(d => /:red$/.test(d))) saveRed();
+  if (ns) { S.sum.updated = dstr(); Store.put('summaries', S.sum); }
+  if (S.req && S.req.items && S.req.items.length) { const before = S.req.items.length; S.req.items = S.req.items.filter(x => !done.includes(x.id + ':' + x.kind)); if (S.req.items.length !== before) Store.put('requests', S.req); }
+  ids.forEach(k => Store.del(k));
+  if (nr || ns) S.note = (S.note ? S.note + ' ' : '') + 'Claudeから' + (ns ? '要約 ' + ns + '件' : '') + (ns && nr ? '、' : '') + (nr ? '赤字 ' + nr + '語句' : '') + 'が届きました。';
+}
 function applyFixes(docs) {
   const f = docs && docs.fixes; if (!f || !Array.isArray(f.items)) return;
   const changed = new Set(); let n = 0;
@@ -1702,7 +1716,8 @@ async function bootInner() {
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
   S.note = note;
-  applyFixes(docs); S.ready = true;
+  applyFixes(docs);
+  applyInbox(docs); S.ready = true;
   if (!S.settings.seeded) {
     S.settings.seeded = true;
     if (!Object.keys(S.theories).length) { const id = 't_sample'; S.theories[id] = mkTheory(SAMPLE); saveTheory(id); }
@@ -1771,6 +1786,7 @@ document.addEventListener('visibilitychange', async () => {
     else if (d.type === 'theory') S.theories[id] = mkTheory(d);
   });
   applyFixes(docs);
+  applyInbox(docs);
   applySkin(); render(); updateDock();
 });
 })();
