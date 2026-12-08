@@ -406,6 +406,7 @@ html, body { overflow-x: hidden; }
 <div class="toast" id="toast" hidden></div>
 <div class="dock" id="dock"><div class="dock-in">
   <div class="dock-stat"><span class="eyebrow">今日の文字数</span><b id="dk-chars">0</b><small>字</small><span class="dock-live" id="dk-live"></span><button class="linkbtn" type="button" data-act="edit-today">直す</button></div>
+  <div class="dock-stat"><span class="eyebrow">黙読・音読</span><b id="dk-read">0</b><small>字</small><span class="dock-live" id="dk-read2"></span></div>
   <div class="dock-stat"><span class="eyebrow">今日の学習時間</span><b id="dk-time">0:00:00</b></div>
   <div class="dock-btns"><button class="btn small" type="button" data-act="timer-toggle" id="dk-timer">学習タイマー開始</button><button class="btn small" type="button" data-act="copy-today">文字数をコピー</button></div>
 </div></div>
@@ -914,6 +915,7 @@ function updateDock() {
   const d = dayGet(dstr()); const lc = liveChars();
   $('#dk-chars').textContent = (d.c + d.w + lc).toLocaleString();
   $('#dk-live').textContent = lc ? '（入力中 +' + lc.toLocaleString() + '）' : (d.w ? '（うち手書き ' + d.w.toLocaleString() + '）' : '');
+  const rd = $('#dk-read'); if (rd) { rd.textContent = (d.rs + d.ra || d.r).toLocaleString(); $('#dk-read2').textContent = '（黙読 ' + (d.rs || Math.max(0, d.r - d.ra)).toLocaleString() + '・音読 ' + d.ra.toLocaleString() + '）'; }
   $('#dk-time').textContent = fmtHMS(d.s + d.m + liveSecs() + timerSecs());
   const tb = $('#dk-timer'); const run = !!(S.log.timer && S.log.timer.start);
   tb.classList.toggle('run', run); tb.textContent = run ? '学習タイマー停止 ' + fmtTime(timerSecs()) : '学習タイマー開始';
